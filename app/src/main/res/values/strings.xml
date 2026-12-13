@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">Habit Tracker</string>
+
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="edit_habits">Edit habits</string>
+    <string name="date_header">Date</string>
+
+    <string name="loading_failed">Couldn\'t read your saved data. Nothing has been changed.</string>
+    <string name="retry">Retry</string>
+    <string name="save_failed">Couldn\'t save your latest change. It will be retried on the next change.</string>
+
+    <string name="empty_current_month">No habits yet. Add the habits you want to track this month.</string>
+    <string name="empty_past_month">No habits were tracked in this month.</string>
+    <string name="add_habit">Add habit</string>
+
+    <string name="habits_this_month">Habits this month</string>
+    <string name="habits_hint">Changes apply to this month only. Next month starts with the same habits and empty checkboxes.</string>
+    <string name="close">Close</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="habit_name">Habit name</string>
+    <string name="rename_habit">Rename habit</string>
+    <string name="remove_habit">Remove habit</string>
+    <string name="remove_title">Remove \"%1$s\"?</string>
+    <string name="remove_message">Its checkmarks for this month will be deleted. Previous months are not affected.</string>
+    <string name="remove">Remove</string>
+
+    <string name="cell_description">%1$s, %2$s</string>
+
+    <string name="error_blank_name">Enter a name.</string>
+    <string name="error_name_too_long">Use at most %1$d characters.</string>
+    <string name="error_duplicate_name">You already have a habit with this name.</string>
+    <string name="error_generic">That change isn\'t possible right now.</string>
+</resources>
