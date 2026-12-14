@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,8 +65,6 @@ private val monthYearFormat = DateTimeFormatter.ofPattern("MMMM yyyy")
 
 @Composable
 fun HabitsScreen(viewModel: HabitsViewModel, onBack: () -> Unit) {
-    // Sections are decided once per visit, so rows never jump while toggling (002 R16).
-    LaunchedEffect(Unit) { viewModel.screenOpened() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     HabitsScreenContent(
         state = state,
@@ -180,7 +177,7 @@ fun HabitsScreenContent(
             onRename = onRename,
         )
     }
-    val deleting = ready?.let { (it.tracking + it.library).firstOrNull { row -> row.habit.id == deletingId } }
+    val deleting = ready?.let { it.rows.firstOrNull { row -> row.habit.id == deletingId } }
     if (ready != null && deleting != null) {
         DeleteHabitDialog(
             row = deleting,
@@ -220,7 +217,7 @@ private fun HabitsList(
                     )
                 }
             }
-            if (state.tracking.isEmpty() && state.library.isEmpty()) {
+            if (state.rows.isEmpty()) {
                 item(key = "empty") {
                     Text(
                         stringResource(R.string.library_empty),
@@ -229,25 +226,19 @@ private fun HabitsList(
                     )
                 }
             }
-            section("tracking", R.string.section_tracking, state.tracking, state.month, onSetLinked, onRename, onDelete)
-            section("library", R.string.section_library, state.library, state.month, onSetLinked, onRename, onDelete)
+            habitRows(state.rows, state.month, onSetLinked, onRename, onDelete)
         }
     }
 }
 
-private fun LazyListScope.section(
-    key: String,
-    title: Int,
+/** One list in creation order; rows never move (002 R15, R16). */
+private fun LazyListScope.habitRows(
     rows: List<HabitRow>,
     month: YearMonth,
     onSetLinked: (String, Boolean) -> Unit,
     onRename: (String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    if (rows.isEmpty()) return
-    item(key = "$key-title") {
-        SectionLabel(stringResource(title), Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp))
-    }
     itemsIndexed(rows, key = { _, row -> row.habit.id }) { index, row ->
         val top = if (index == 0) 18.dp else 0.dp
         val bottom = if (index == rows.lastIndex) 18.dp else 0.dp

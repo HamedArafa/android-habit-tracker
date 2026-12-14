@@ -212,6 +212,13 @@ class HabitRulesTest {
         assertEquals(unlinked, ok(HabitRules.unlink(unlinked, today, dec, "quran")))
     }
 
+    @Test fun `002 AC6 - undo links the habit back into its old column`() {
+        val three = withHabits.copy(habits = withHabits.habits + read, links = mapOf(dec to listOf("quran", "read", "ddia")))
+        val off = ok(HabitRules.unlink(three, today, dec, "read"))
+        assertEquals(listOf("quran", "read", "ddia"), ok(HabitRules.link(off, today, dec, "read", position = 1)).linkedIds(dec))
+        assertEquals(listOf("quran", "ddia", "read"), ok(HabitRules.link(off, today, dec, "read")).linkedIds(dec))
+    }
+
     @Test fun `only library habits can be linked`() {
         assertEquals(HabitError.UnknownHabit, err(HabitRules.link(withHabits, today, dec, "ghost")))
         val archived = ok(HabitRules.deleteHabit(withHabits, today, "quran"))

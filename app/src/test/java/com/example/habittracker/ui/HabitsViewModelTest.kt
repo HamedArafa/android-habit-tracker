@@ -47,31 +47,31 @@ class HabitsViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.vm(data: TrackerData, clock: MutableClock): HabitsViewModel {
+    private fun TestScope.vm(data: TrackerData, clock: MutableClock): HabitsViewModel =
+        vm(HabitRepository(MemoryStore(data), backgroundScope), clock)
+
+    private fun TestScope.vm(repo: HabitRepository, clock: MutableClock): HabitsViewModel {
         val ids = generateSequence(1) { it + 1 }.map { "id$it" }.iterator()
-        val repo = HabitRepository(MemoryStore(data), backgroundScope)
         val viewModel = HabitsViewModel(repo, clock, idGenerator = { ids.next() }, clockPollMillis = 1_000)
         viewModel.uiState.launchIn(backgroundScope)
         return viewModel
     }
 
     private fun HabitsViewModel.ready() = uiState.value as HabitsUiState.Ready
-    private fun HabitsViewModel.row(id: String) = ready().let { it.tracking + it.library }.single { it.habit.id == id }
-    private fun HabitsUiState.Ready.ids(rows: List<HabitRow>) = rows.map { it.habit.id }
+    private fun HabitsViewModel.row(id: String) = ready().rows.single { it.habit.id == id }
+    private fun HabitsViewModel.order() = ready().rows.map { it.habit.id }
+    private val creationOrder = listOf("water", "read", "walk", "med", "stretch")
 
     private fun TestScope.opened(data: TrackerData = canvas, clock: MutableClock = MutableClock(dec13)): HabitsViewModel {
         val vm = vm(data, clock)
         runCurrent()
-        vm.screenOpened()
-        runCurrent()
         return vm
     }
 
-    @Test fun `002 R15 - every library habit is listed in two sections with its state`() = runTest {
+    @Test fun `002 R15 - every library habit is listed once in creation order with its state`() = runTest {
         val vm = opened()
         val ready = vm.ready()
-        assertEquals(listOf("water", "read", "walk"), ready.ids(ready.tracking))
-        assertEquals(listOf("med", "stretch"), ready.ids(ready.library))
+        assertEquals(creationOrder, vm.order())
         assertEquals(3, ready.linkedCount)
         assertEquals(HabitStatus.Tracking(12, 13), vm.row("water").status)
         assertEquals(HabitStatus.Tracking(2, 13), vm.row("walk").status)
@@ -79,24 +79,52 @@ class HabitsViewModelTest {
         assertEquals(HabitStatus.NeverTracked, vm.row("stretch").status)
     }
 
-    @Test fun `002 AC13 R16 - toggling changes switches and count but rows only move when reopened`() = runTest {
-        val vm = opened()
-        vm.unlink("read")
-        vm.link("med")
-        vm.link("stretch")
+    @Test fun `002 AC13 R16 - rows stay in creation order across toggles and reopening`() = runTest {
+        val repo = HabitRepository(MemoryStore(canvas), backgroundScope)
+        val clock = MutableClock(dec13)
+        val vm = vm(repo, clock)
         runCurrent()
-        val ready = vm.ready()
-        assertEquals(listOf("water", "read", "walk"), ready.ids(ready.tracking))
-        assertEquals(listOf("med", "stretch"), ready.ids(ready.library))
+        vm.unlink("read")
+        vm.link("stretch")
+        vm.link("med")
+        runCurrent()
+        assertEquals(creationOrder, vm.order())
         assertEquals(false, vm.row("read").linked)
         assertEquals(true, vm.row("med").linked)
-        assertEquals(4, ready.linkedCount)
+        assertEquals(4, vm.ready().linkedCount)
         assertEquals(HabitStatus.OffKept(10), vm.row("read").status)
+        vm.link("read")
+        vm.unlink("water")
+        runCurrent()
+        assertEquals(creationOrder, vm.order())
 
-        vm.screenOpened(); runCurrent()
-        val reopened = vm.ready()
-        assertEquals(listOf("water", "walk", "med", "stretch"), reopened.ids(reopened.tracking))
-        assertEquals(listOf("read"), reopened.ids(reopened.library))
+        // Reopening the screen (a new ViewModel over the same data) shows the same order.
+        val reopened = vm(repo, clock)
+        runCurrent()
+        assertEquals(creationOrder, reopened.order())
+    }
+
+    @Test fun `002 AC13 - a habit created on the screen is last with its switch matching track`() = runTest {
+        val vm = opened()
+        vm.unlink("water")
+        assertNull(vm.createHabit("Journal", link = true))
+        runCurrent()
+        assertEquals(creationOrder + "id1", vm.order())
+        assertEquals(true, vm.row("id1").linked)
+        assertNull(vm.createHabit("Run", link = false))
+        runCurrent()
+        assertEquals(creationOrder + listOf("id1", "id2"), vm.order())
+        assertEquals(false, vm.row("id2").linked)
+    }
+
+    @Test fun `002 AC13 - track instead turns the existing row on in place`() = runTest {
+        val vm = opened()
+        // The New habit sheet's "Track Meditate in December instead" calls link on the existing habit.
+        assertNull(vm.link("med"))
+        runCurrent()
+        assertEquals(creationOrder, vm.order())
+        assertEquals(true, vm.row("med").linked)
+        assertEquals(1, vm.ready().libraryHabits.count { it.name == "Meditate" })
     }
 
     @Test fun `002 AC5 AC6 - unlink reports the kept checkmarks and undo brings them back`() = runTest {
@@ -110,10 +138,7 @@ class HabitsViewModelTest {
         runCurrent()
         assertEquals(true, vm.row("read").linked)
         assertEquals(HabitStatus.Tracking(10, 13), vm.row("read").status)
-        // Undo restores exactly: Read is back in its column, not moved to the end.
-        assertEquals(listOf("water", "read", "walk"), vm.ready().let { it.ids(it.tracking) })
-        vm.screenOpened(); runCurrent() // sections now come from the stored column order
-        assertEquals(listOf("water", "read", "walk"), vm.ready().let { it.ids(it.tracking) })
+        assertEquals(creationOrder, vm.order())
     }
 
     @Test fun `unlinking a habit that is not linked reports nothing`() = runTest {
@@ -179,7 +204,7 @@ class HabitsViewModelTest {
         runCurrent()
         val ready = vm.ready()
         assertTrue(ready.libraryHabits.none { it.id == "walk" })
-        assertTrue((ready.tracking + ready.library).none { it.habit.id == "walk" })
+        assertTrue(ready.rows.none { it.habit.id == "walk" })
         assertEquals(2, ready.linkedCount)
     }
 }

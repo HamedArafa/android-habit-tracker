@@ -8,7 +8,6 @@ import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
 import com.example.habittracker.domain.TrackerData
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -31,7 +30,7 @@ sealed interface HabitStatus {
 data class HabitRow(
     val habit: Habit,
     val linked: Boolean,
-    /** Checkmarks this month; what Delete would remove. */
+    /** Its checkmarks this month up to today, linked or not. */
     val checkmarksThisMonth: Int,
     val status: HabitStatus,
 )
@@ -52,8 +51,11 @@ sealed interface HabitsUiState {
     data class Ready(
         /** Always the current month: linking only applies to it (002 R11). */
         val month: YearMonth,
-        val tracking: List<HabitRow>,
-        val library: List<HabitRow>,
+        /**
+         * Every library habit, in creation order (002 R15, R16). Nothing is sorted, so a row never
+         * moves: toggling only changes its switch, and a new habit is added at the end.
+         */
+        val rows: List<HabitRow>,
         val linkedCount: Int,
         val libraryHabits: List<Habit>,
         val linkedNow: Set<String>,
@@ -69,32 +71,19 @@ class HabitsViewModel(
     clockPollMillis: Long = 30_000,
 ) : ViewModel() {
 
-    /**
-     * Ids that were linked when the screen opened: they decide the sections, so rows never move
-     * while the user is toggling (002 R16). null = not opened yet, sections follow the data.
-     */
-    private val sectionSnapshot = MutableStateFlow<List<String>?>(null)
-
     val uiState: StateFlow<HabitsUiState> = combine(
         repository.state,
         repository.saveFailed,
-        sectionSnapshot,
         todayFlow(clock, clockPollMillis),
-    ) { repoState, saveFailed, snapshot, today ->
+    ) { repoState, saveFailed, today ->
         when (repoState) {
             RepositoryState.Loading -> HabitsUiState.Loading
             RepositoryState.LoadFailed -> HabitsUiState.LoadFailed
-            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, snapshot, today)
+            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, today)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HabitsUiState.Loading)
 
     private fun today() = LocalDate.now(clock)
-
-    /** Call each time the screen is opened: fixes the sections for this visit. */
-    fun screenOpened() {
-        val data = (repository.state.value as? RepositoryState.Loaded)?.data
-        sectionSnapshot.value = data?.linkedIds(YearMonth.from(today()))
-    }
 
     fun link(id: String): HabitError? {
         val today = today()
@@ -139,12 +128,10 @@ class HabitsViewModel(
     private fun buildReady(
         data: TrackerData,
         saveFailed: Boolean,
-        snapshot: List<String>?,
         today: LocalDate,
     ): HabitsUiState.Ready {
         val month = YearMonth.from(today)
         val linked = data.linkedIds(month).toSet()
-        val trackingOrder = snapshot ?: data.linkedIds(month)
         val rows = data.library.map { habit ->
             val isLinked = habit.id in linked
             val checkmarks = data.checkmarks(habit.id, month, until = today)
@@ -160,14 +147,9 @@ class HabitsViewModel(
                 },
             )
         }
-        // The tracking section keeps the month's column order as it was when the screen opened.
-        val byId = rows.associateBy { it.habit.id }
-        val tracking = trackingOrder.mapNotNull { byId[it] }
-        val trackingIds = tracking.mapTo(HashSet()) { it.habit.id }
         return HabitsUiState.Ready(
             month = month,
-            tracking = tracking,
-            library = rows.filterNot { it.habit.id in trackingIds },
+            rows = rows,
             linkedCount = linked.size,
             libraryHabits = data.library,
             linkedNow = linked,

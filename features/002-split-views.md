@@ -58,19 +58,19 @@ all their habits, where they choose which ones they track this month.
   "Start tracking", which needs at least one linked habit.
 - R14: **Today card.** On the current month, a card above the grid shows today's linked habits as
   large tap targets with an "N of M done" count. The grid below shows the whole month.
-- R15: **One list, one switch.** The Habits screen lists every library habit in two sections,
-  "Tracking this month" and "Library". Each habit has an "In <month>" switch: on links it, off
-  unlinks it. Each row's subtitle says its state, checked in this order:
+- R15: **One list, one switch.** The Habits screen lists every library habit once, in a single
+  list under an "N habits in <month>" header. Each habit has an "In <month>" switch: on links it,
+  off unlinks it. Each row's subtitle says its state, checked in this order:
   - linked: "N of D days", N = its checkmarks this month up to today, D = today's day of the month
     (not the days since it was linked, see Decisions);
   - not linked, with checkmarks this month: "Off · N checkmarks kept";
   - linked in an earlier month: "Last tracked in <month>" (with the year if it isn't this year);
   - otherwise: "Never tracked".
-- R16: **Rows don't jump.** Sections are decided when a visit to the Habits screen starts, i.e.
-  when it is opened from the Month screen. Rotating the phone or the app being restored doesn't
-  start a new visit. During a visit, toggling changes only the switch and the header count; rows
-  move between sections at the next visit. (Where a habit created during a visit appears: see
-  Open questions, Q1.)
+- R16: **Rows never move; the list is in creation order.** Nothing is sorted. Toggling changes
+  only that row's switch and subtitle and the header count. A habit created on the Habits screen
+  is added at the end, with its switch matching "Track in <month>"; "Track <name> instead" turns
+  that habit's switch on where it already is. No row moves on toggle, rotation, the app being
+  restored, or reopening the screen.
 - R17: **Safe actions are undoable, not confirmed.** Unlinking shows a snackbar with Undo instead
   of a dialog. Only Delete asks for confirmation, and it lives in a row's ⋯ menu, never as an
   inline icon.
@@ -80,7 +80,7 @@ all their habits, where they choose which ones they track this month.
 - R19: Upgrading keeps the original v1 file as `habits.v1.json`, next to `habits.json`, byte for
   byte, before anything is saved in the new format, so the upgrade can be undone. The copy is made
   once and never overwritten. If it can't be made, the app doesn't upgrade or save: it shows the
-  load error (as 001 R18) and the v1 file stays untouched.
+  load error with Retry (as 001 R20) and the v1 file stays untouched.
 
 ## Acceptance criteria
 Tests go in `app/src/test/java/com/example/habittracker/`; test names are given when written.
@@ -116,9 +116,12 @@ Tests go in `app/src/test/java/com/example/habittracker/`; test names are given 
   then the same holds and its 10 December checkmarks are still stored. Creating a new "Read"
   afterwards makes a new, empty habit. — `HabitRulesTest`: *002 AC15…*, *an archived name doesn't
   block a new habit…*. The dialog text is a manual check.
-- AC13 (R16): Toggling several switches on the Habits screen doesn't reorder rows; reopening the
-  screen does. — `HabitsViewModelTest`: *002 AC13 R16…* (the section logic). On an emulator, rows
-  stayed put while toggling; re-sorting on reopen was not checked there.
+- AC13 (R15, R16): Given the library Water, Read, Walk, Meditate, Stretch (created in that order),
+  when switches are toggled on and off and the screen is reopened, the rows stay in that order. A
+  habit created on the screen is last, switched on if "Track in <month>" was on, off otherwise.
+  "Track Meditate in December instead" switches Meditate on in its own row, and no new habit is
+  created. — `HabitsViewModelTest`: *002 AC13 R16…*, *002 AC13 - a habit created…*, *002 AC13 -
+  track instead…*. Rotation and restore keep the order because it comes from the data only.
 - AC16 (R19): Given a v1 `habits.json`, when the app loads it, then `habits.v1.json` holds the
   same bytes; after the first save `habits.json` is v2 and the backup is still the v1 bytes. Later
   loads and saves don't change the backup, a v2 file makes no backup, an existing backup is never
@@ -156,7 +159,8 @@ Tests go in `app/src/test/java/com/example/habittracker/`; test names are given 
 - Deleting a habit that is switched off but has checkmarks this month: they are kept (R3, AC15).
 - Creating or renaming a habit to the name of an archived habit is allowed (R6). A past month that
   tracked both then shows two columns with the same name.
-- The app restored straight onto the Habits screen while data is still loading (R16).
+- The app restored straight onto the Habits screen while data is still loading: the list shows
+  once loaded, in creation order (R16).
 - App killed mid-save, damaged file, newer-version file: as 001 R18–R19.
 - Device clock moved backwards: the Habits screen never edits a month that hasn't started (001 R14).
 
@@ -172,9 +176,8 @@ Tests go in `app/src/test/java/com/example/habittracker/`; test names are given 
 The two questions from before building were answered (see Decisions). Raised by the review:
 
 - Q1 (R16): Where does a habit created during a visit appear, or one tracked through "Track
-  <name> instead"? Today it is listed under **Library** with its switch on until the next visit,
-  which reads as "not tracked". Recommendation: append it to the end of "Tracking this month" if
-  it is linked, otherwise to "Library". This doesn't reorder existing rows, so it keeps R16.
+  <name> instead"? **Closed:** there are no sections any more; a new habit is last, and "Track
+  instead" switches the existing row on in place (R16).
 - Q2 (migration): Keep a one-time copy of the v1 file before the first v2 save? **Closed: yes**,
   as R19.
 
@@ -186,8 +189,8 @@ tests pass on three clean runs; the debug APK builds.
 |----|---------------------------------------------------------------------------------------------|----------|--------|
 | F1 | Delete on a switched-off habit deletes its kept checkmarks this month, but the dialog only says "It's removed from your library." Breaks R3 ("says what will be lost"); untested (AC15). | Must fix | Fixed: delete archives, nothing is removed (R3, AC12, AC15) |
 | F2 | Migration is one-way with no copy of the v1 file (Q2).                                       | Should fix before release | Fixed: `habits.v1.json` backup (R19, AC16) |
-| F3 | A habit created during a visit is listed under "Library" while switched on (Q1). The test checks the switch, not the section. | Should fix | Open |
-| F4 | The section snapshot is retaken on rotation, so rows re-sort, and it is empty when the app is restored onto the Habits screen while loading, so rows jump for that visit (R16 as now worded). | Minor | Open |
+| F3 | A habit created during a visit is listed under "Library" while switched on (Q1). The test checks the switch, not the section. | Should fix | Fixed: one list in creation order (R15, R16, AC13) |
+| F4 | The section snapshot is retaken on rotation, so rows re-sort, and it is empty when the app is restored onto the Habits screen while loading, so rows jump for that visit (R16 as now worded). | Minor | Fixed: no snapshot; order comes from the data (R16) |
 | F5 | The Habits screen's load-error state has no Retry button (the Month screen has one).          | Minor | Open |
 | F6 | If the device clock moved back across a month boundary, deleting a habit doesn't remove it from the later month's links. After the clock is fixed, that month shows a deleted column the Habits screen can't switch off. | Minor (rare) | Open |
 
@@ -198,6 +201,10 @@ tests pass on three clean runs; the debug APK builds.
   stores its own copy of its habit list" for names; a month still stores which habits are linked.
 - **Library and month selection share one screen.** A switch per habit, not a separate picker,
   so linking several habits is several taps on one screen.
+- **The Habits screen is one list in creation order** (review F3, F4). The canvas's two sections
+  ("Tracking this month", "Library") were dropped: keeping rows still while toggling needed a
+  per-visit snapshot, which broke on rotation and restore and misplaced new habits. Creation order
+  never changes, so rows never move. A month's column order is separate and unchanged.
 - **Unlinking is soft.** Checkmarks are stored per date and habit id and are never deleted on
   unlink, so re-linking brings them back (R5). Deleting doesn't remove them either ("Delete archives").
 - **Create links by default** (R12). People usually create a habit to start it now.
