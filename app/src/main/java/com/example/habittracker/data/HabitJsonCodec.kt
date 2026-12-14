@@ -42,6 +42,9 @@ object HabitJsonCodec {
             .toString()
     }
 
+    /** The format version [text] was written in. Throws if it isn't a JSON object with a version. */
+    fun version(text: String): Int = JSONObject(text).getInt("version")
+
     fun decode(text: String): TrackerData {
         val root = JSONObject(text)
         return when (val version = root.getInt("version")) {

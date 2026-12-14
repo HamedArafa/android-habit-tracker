@@ -76,6 +76,12 @@ all their habits, where they choose which ones they track this month.
   inline icon.
 - R18: Arabic and other right-to-left text and layouts are supported on both screens (as 001 R16).
 
+### Upgrading
+- R19: Upgrading keeps the original v1 file as `habits.v1.json`, next to `habits.json`, byte for
+  byte, before anything is saved in the new format, so the upgrade can be undone. The copy is made
+  once and never overwritten. If it can't be made, the app doesn't upgrade or save: it shows the
+  load error (as 001 R18) and the v1 file stays untouched.
+
 ## Acceptance criteria
 Tests go in `app/src/test/java/com/example/habittracker/`; test names are given when written.
 
@@ -113,6 +119,11 @@ Tests go in `app/src/test/java/com/example/habittracker/`; test names are given 
 - AC13 (R16): Toggling several switches on the Habits screen doesn't reorder rows; reopening the
   screen does. — `HabitsViewModelTest`: *002 AC13 R16…* (the section logic). On an emulator, rows
   stayed put while toggling; re-sorting on reopen was not checked there.
+- AC16 (R19): Given a v1 `habits.json`, when the app loads it, then `habits.v1.json` holds the
+  same bytes; after the first save `habits.json` is v2 and the backup is still the v1 bytes. Later
+  loads and saves don't change the backup, a v2 file makes no backup, an existing backup is never
+  overwritten, and a failed copy fails the load with the v1 file unchanged. — `FileHabitStoreTest`:
+  *002 AC16…* (two tests) and the four tests after them.
 - AC14 (R13, R14, R15, R18): Manual check on a device: first launch with starter chips, the Today
   card, the Habits screen in an Arabic-locale phone. Checked on an emulator (English, light theme,
   v1 data migrated): the Today card, the grid, the Habits screen, unlink + Undo, the New habit
@@ -137,8 +148,11 @@ Tests go in `app/src/test/java/com/example/habittracker/`; test names are given 
   habit, named after its most recent month. Each month's list becomes that month's links.
   Because names are global (R10), **past months show a habit's latest name after the upgrade**
   (a habit renamed in v1.0 loses its old name in earlier months).
-- Migration is one-way: the v1 file is replaced by the first save after the upgrade, and a v1.0
-  app would set a v2 file aside as "newer" and start empty. See Open questions, Q2.
+- Migration is reversible by hand: the first save replaces `habits.json` with v2, but the v1 file
+  stays as `habits.v1.json` (R19). A v1.0 app would still set a v2 file aside as "newer" and start
+  empty; going back means renaming `habits.v1.json` to `habits.json` (changes made since are lost).
+- App killed while making the backup: only a temp file can be left, the v1 file is untouched, and
+  the next launch makes the backup again.
 - Deleting a habit that is switched off but has checkmarks this month: they are kept (R3, AC15).
 - Creating or renaming a habit to the name of an archived habit is allowed (R6). A past month that
   tracked both then shows two columns with the same name.
@@ -161,9 +175,8 @@ The two questions from before building were answered (see Decisions). Raised by 
   <name> instead"? Today it is listed under **Library** with its switch on until the next visit,
   which reads as "not tracked". Recommendation: append it to the end of "Tracking this month" if
   it is linked, otherwise to "Library". This doesn't reorder existing rows, so it keeps R16.
-- Q2 (migration): Keep a one-time copy of the v1 file (e.g. `habits.v1.json`) before the first
-  v2 save? It costs a few lines and makes the upgrade reversible if v1.1 has a bug. The data is
-  the user's whole history. Recommendation: yes, before release.
+- Q2 (migration): Keep a one-time copy of the v1 file before the first v2 save? **Closed: yes**,
+  as R19.
 
 ## Review (TL, 2026-12-13)
 Requirements traced against the code on `feat/002-split-views` (uncommitted working tree). 90 unit
@@ -172,7 +185,7 @@ tests pass on three clean runs; the debug APK builds.
 | #  | Finding                                                                                     | Severity | Status |
 |----|---------------------------------------------------------------------------------------------|----------|--------|
 | F1 | Delete on a switched-off habit deletes its kept checkmarks this month, but the dialog only says "It's removed from your library." Breaks R3 ("says what will be lost"); untested (AC15). | Must fix | Fixed: delete archives, nothing is removed (R3, AC12, AC15) |
-| F2 | Migration is one-way with no copy of the v1 file (Q2).                                       | Should fix before release | Open |
+| F2 | Migration is one-way with no copy of the v1 file (Q2).                                       | Should fix before release | Fixed: `habits.v1.json` backup (R19, AC16) |
 | F3 | A habit created during a visit is listed under "Library" while switched on (Q1). The test checks the switch, not the section. | Should fix | Open |
 | F4 | The section snapshot is retaken on rotation, so rows re-sort, and it is empty when the app is restored onto the Habits screen while loading, so rows jump for that visit (R16 as now worded). | Minor | Open |
 | F5 | The Habits screen's load-error state has no Retry button (the Month screen has one).          | Minor | Open |

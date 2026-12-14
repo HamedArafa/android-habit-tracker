@@ -4,9 +4,12 @@ import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.TrackerData
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import java.io.IOException
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -49,6 +52,68 @@ class FileHabitStoreTest {
         val kept = folder.root.listFiles()!!.single()
         assertTrue(kept.name.startsWith("habits.json.corrupt-"))
         assertEquals("{ this is not json", kept.readText())
+    }
+
+    // ---- v1 upgrade keeps a backup (002 R19, AC16) --------------------------------------------
+
+    /** A v1 file with Arabic text and odd spacing, so "byte-identical" means something. */
+    private val v1Bytes = ("{\"version\":1,  \"plans\":{\"2026-11\":[{\"id\":\"q\",\"name\":\"حزب القران\"}]," +
+        "\"2026-12\":[{\"id\":\"q\",\"name\":\"Quran\"}]},\n\"completions\":{\"2026-11-03\":[\"q\"]}}\n")
+        .toByteArray(Charsets.UTF_8)
+
+    private fun v1Store(): Pair<java.io.File, FileHabitStore> {
+        val file = folder.root.resolve("habits.json")
+        file.writeBytes(v1Bytes)
+        return file to FileHabitStore(file)
+    }
+
+    @Test fun `002 AC16 - loading a v1 file creates a byte-identical habits v1 json`() = runTest {
+        val (_, store) = v1Store()
+        val loaded = store.load()
+        assertEquals(listOf("Quran"), loaded.habitsFor(YearMonth.of(2026, 12)).map { it.name })
+        assertEquals(folder.root.resolve("habits.v1.json"), store.v1Backup)
+        assertArrayEquals(v1Bytes, store.v1Backup.readBytes())
+        assertEquals(setOf("habits.json", "habits.v1.json"), folder.root.list()!!.toSet()) // no temp left
+    }
+
+    @Test fun `002 AC16 - after migrating and saving the main file is v2 and the backup is v1`() = runTest {
+        val (file, store) = v1Store()
+        store.save(store.load())
+        assertEquals(2, HabitJsonCodec.version(file.readText()))
+        assertEquals(1, HabitJsonCodec.version(store.v1Backup.readText()))
+        assertArrayEquals(v1Bytes, store.v1Backup.readBytes())
+    }
+
+    @Test fun `later loads and saves don't change the backup`() = runTest {
+        val (file, store) = v1Store()
+        val data = store.load()
+        store.save(data.copy(habits = data.habits.map { it.copy(name = "Renamed") }))
+        assertEquals("Renamed", FileHabitStore(file).load().habits.single().name)
+        store.save(TrackerData())
+        store.load()
+        assertArrayEquals(v1Bytes, store.v1Backup.readBytes())
+    }
+
+    @Test fun `a v2 file creates no backup`() = runTest {
+        val file = folder.root.resolve("habits.json")
+        FileHabitStore(file).save(data)
+        FileHabitStore(file).load()
+        assertEquals(listOf("habits.json"), folder.root.list()!!.toList())
+    }
+
+    @Test fun `an existing backup is never overwritten`() = runTest {
+        val (_, store) = v1Store()
+        store.v1Backup.writeText("an older backup")
+        store.load()
+        assertEquals("an older backup", store.v1Backup.readText())
+    }
+
+    @Test fun `a failed backup fails the load and leaves the v1 file untouched`() = runTest {
+        val (file, store) = v1Store()
+        folder.root.resolve("habits.v1.json.tmp").mkdir() // the temp file can't be created
+        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { store.load() } }
+        assertArrayEquals(v1Bytes, file.readBytes())
+        assertFalse(store.v1Backup.exists())
     }
 
     @Test fun `file from a newer app version is quarantined not overwritten`() = runTest {
