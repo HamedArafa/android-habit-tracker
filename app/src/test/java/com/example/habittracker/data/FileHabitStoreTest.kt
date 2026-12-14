@@ -17,7 +17,8 @@ class FileHabitStoreTest {
     @get:Rule val folder = TemporaryFolder()
 
     private val data = TrackerData(
-        plans = mapOf(YearMonth.of(2026, 12) to listOf(Habit("a", "Quran"))),
+        habits = listOf(Habit("a", "Quran")),
+        links = mapOf(YearMonth.of(2026, 12) to listOf("a")),
         completions = setOf(Completion(LocalDate.of(2026, 12, 1), "a")),
     )
 
@@ -52,7 +53,7 @@ class FileHabitStoreTest {
 
     @Test fun `file from a newer app version is quarantined not overwritten`() = runTest {
         val file = folder.root.resolve("habits.json")
-        val future = """{"version":99,"plans":{},"completions":{}}"""
+        val future = """{"version":99,"habits":[],"links":{},"completions":{}}"""
         file.writeText(future)
         val store = FileHabitStore(file)
         assertEquals(TrackerData(), store.load())

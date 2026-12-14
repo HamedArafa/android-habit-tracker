@@ -22,7 +22,7 @@ import java.time.YearMonth
 
 class HabitRepositoryTest {
     private val today = LocalDate.of(2026, 12, 7)
-    private val seed = TrackerData(plans = mapOf(YearMonth.of(2026, 12) to listOf(Habit("a", "Quran"))))
+    private val seed = TrackerData(habits = listOf(Habit("a", "Quran")), links = mapOf(YearMonth.of(2026, 12) to listOf("a")))
 
     private class FakeStore(
         var stored: TrackerData = TrackerData(),
@@ -120,7 +120,7 @@ class HabitRepositoryTest {
         val store = FakeStore(seed)
         val repo = repo(store)
         runCurrent()
-        repo.apply { HabitRules.addHabit(it, today, "b", "DDIA") }
+        repo.apply { HabitRules.createHabit(it, today, "b", "DDIA", link = true) }
         repo.tick("a")
         repo.tick("b")
         runCurrent()
@@ -169,8 +169,8 @@ class HabitRepositoryTest {
     @Test fun `each operation sees the result of the previous one`() = runTest {
         val repo = repo(FakeStore(seed))
         runCurrent()
-        repo.apply { HabitRules.addHabit(it, today, "b", "DDIA") }
-        repo.apply { HabitRules.addHabit(it, today, "c", "Run") }
+        repo.apply { HabitRules.createHabit(it, today, "b", "DDIA", link = true) }
+        repo.apply { HabitRules.createHabit(it, today, "c", "Run", link = true) }
         val habits = repo.data().habitsFor(YearMonth.of(2026, 12))
         assertEquals(listOf("a", "b", "c"), habits.map { it.id })
         assertEquals(HabitError.BlankName, repo.apply { Outcome.Failed(HabitError.BlankName) })

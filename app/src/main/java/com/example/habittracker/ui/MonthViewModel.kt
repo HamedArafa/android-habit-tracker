@@ -8,18 +8,18 @@ import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
 import com.example.habittracker.domain.TrackerData
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import java.time.Clock
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
+
+/** The starter habits offered on an empty current month (002 R13). */
+val STARTER_HABITS = listOf("Drink water", "Read", "Walk 30 min", "Meditate", "Sleep by 11", "No sugar", "Stretch")
 
 data class DayRow(
     val date: LocalDate,
@@ -32,87 +32,96 @@ data class DayRow(
     val isEditable: Boolean get() = isToday
 }
 
-sealed interface HabitUiState {
-    data object Loading : HabitUiState
-    data object LoadFailed : HabitUiState
+data class StarterChip(val name: String, val selected: Boolean)
+
+sealed interface MonthUiState {
+    data object Loading : MonthUiState
+    data object LoadFailed : MonthUiState
     data class Ready(
         val month: YearMonth,
+        val today: LocalDate,
+        /** The month's columns. */
         val habits: List<Habit>,
         /** Every day of the month, including days still to come. */
         val days: List<DayRow>,
         val isCurrentMonth: Boolean,
         val canGoToNextMonth: Boolean,
-        /** Habits can only be defined for the current month. */
-        val canEditHabits: Boolean,
+        /** The library, for the New habit sheet's checks. */
+        val library: List<Habit>,
+        /** Ids linked to the current month (the month new habits go into). */
+        val linkedNow: Set<String>,
+        val starters: List<StarterChip>,
         val saveFailed: Boolean,
-    ) : HabitUiState
+    ) : MonthUiState {
+        /** Ticks of today, only while showing the current month (the Today card, 002 R14). */
+        val todayDone: Set<String>? get() = days.firstOrNull { it.isToday }?.completed
+    }
 }
 
-class HabitViewModel(
+/** The Month screen (the daily screen and home). */
+class MonthViewModel(
     private val repository: HabitRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-    private val clockPollMillis: Long = 30_000,
+    clockPollMillis: Long = 30_000,
 ) : ViewModel() {
-
-    /**
-     * Re-reads the clock periodically so a screen left open past midnight (or across a timezone /
-     * manual clock change) rolls over by itself. Only runs while the UI is visible.
-     */
-    private val todayFlow = flow {
-        while (true) {
-            emit(LocalDate.now(clock))
-            delay(clockPollMillis)
-        }
-    }.distinctUntilChanged()
 
     /** null = "follow the current month" (so a month rollover moves the user along). */
     private val selectedMonth = MutableStateFlow<YearMonth?>(null)
 
-    val uiState: StateFlow<HabitUiState> = combine(
+    val uiState: StateFlow<MonthUiState> = combine(
         repository.state,
         repository.saveFailed,
         selectedMonth,
-        todayFlow,
+        todayFlow(clock, clockPollMillis),
     ) { repoState, saveFailed, selected, today ->
         when (repoState) {
-            RepositoryState.Loading -> HabitUiState.Loading
-            RepositoryState.LoadFailed -> HabitUiState.LoadFailed
+            RepositoryState.Loading -> MonthUiState.Loading
+            RepositoryState.LoadFailed -> MonthUiState.LoadFailed
             is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, selected, today)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HabitUiState.Loading)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MonthUiState.Loading)
+
+    private fun today() = LocalDate.now(clock)
 
     fun previousMonth() {
-        val current = YearMonth.from(LocalDate.now(clock))
+        val current = YearMonth.from(today())
         selectedMonth.value = (selectedMonth.value ?: current).coerceAtMost(current).minusMonths(1)
     }
 
     fun nextMonth() {
-        val current = YearMonth.from(LocalDate.now(clock))
+        val current = YearMonth.from(today())
         val next = (selectedMonth.value ?: current).plusMonths(1)
         selectedMonth.value = if (next >= current) null else next
     }
 
     /** Toggling anything but today is rejected by the rules, not just hidden by the UI. */
     fun setCompleted(date: LocalDate, habitId: String, completed: Boolean) {
-        val today = LocalDate.now(clock)
+        val today = today()
         repository.apply { HabitRules.setCompleted(it, today, date, habitId, completed) }
     }
 
-    /** The following return null on success, or the reason for rejection (shown inline by the UI). */
-    fun addHabit(name: String): HabitError? {
-        val today = LocalDate.now(clock)
-        return repository.apply { HabitRules.addHabit(it, today, idGenerator(), name) }
+    /** A starter chip: links (creating if needed) when off, unlinks when on. */
+    fun toggleStarter(name: String): HabitError? {
+        val today = today()
+        val month = YearMonth.from(today)
+        return repository.apply { data ->
+            val linked = data.habitsFor(month).firstOrNull { it.name.equals(name, ignoreCase = true) }
+            if (linked != null) HabitRules.unlink(data, today, month, linked.id)
+            else HabitRules.quickStart(data, today, idGenerator(), name)
+        }
     }
 
-    fun renameHabit(id: String, name: String): HabitError? {
-        val today = LocalDate.now(clock)
-        return repository.apply { HabitRules.renameHabit(it, today, id, name) }
+    /** The New habit sheet ("Create your own"). Returns null on success, or why it was rejected. */
+    fun createHabit(name: String, link: Boolean): HabitError? {
+        val today = today()
+        return repository.apply { HabitRules.createHabit(it, today, idGenerator(), name, link) }
     }
 
-    fun removeHabit(id: String): HabitError? {
-        val today = LocalDate.now(clock)
-        return repository.apply { HabitRules.removeHabit(it, today, id) }
+    /** The sheet's "Track <name> in <month> instead" action (002 AC4). */
+    fun trackExisting(id: String): HabitError? {
+        val today = today()
+        return repository.apply { HabitRules.link(it, today, YearMonth.from(today), id) }
     }
 
     fun retryLoad() = repository.reload()
@@ -122,7 +131,7 @@ class HabitViewModel(
         saveFailed: Boolean,
         selected: YearMonth?,
         today: LocalDate,
-    ): HabitUiState.Ready {
+    ): MonthUiState.Ready {
         val currentMonth = YearMonth.from(today)
         // Clamp: if the device clock moved backwards, never show a month that hasn't started.
         val month = (selected ?: currentMonth).coerceAtMost(currentMonth)
@@ -136,13 +145,17 @@ class HabitViewModel(
                 completed = byDate[date].orEmpty().toSet(),
             )
         }
-        return HabitUiState.Ready(
+        val currentNames = data.habitsFor(currentMonth).map { it.name.lowercase() }.toSet()
+        return MonthUiState.Ready(
             month = month,
+            today = today,
             habits = data.habitsFor(month),
             days = days,
             isCurrentMonth = month == currentMonth,
             canGoToNextMonth = month < currentMonth,
-            canEditHabits = month == currentMonth,
+            library = data.library,
+            linkedNow = data.linkedIds(currentMonth).toSet(),
+            starters = STARTER_HABITS.map { StarterChip(it, it.lowercase() in currentNames) },
             saveFailed = saveFailed,
         )
     }

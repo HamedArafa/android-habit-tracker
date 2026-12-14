@@ -1,0 +1,210 @@
+# 002 — Split views: Month and Habits
+
+Status: in progress (branch `feat/002-split-views`; see Review)
+Release: v1.1
+Changes: 001 R6 (habits are now managed in a library), 001 R7 (names unique across the library),
+001 R8 (renaming now changes past months too), 001 R9 (unlinking keeps checkmarks; deleting replaces removing)
+
+Design: [002 Split views design canvas](https://claude.ai/artifact/CHS1e5HWWzgcifzArWg4Bj)
+
+## Problem
+The app has a single screen, and its habits only exist inside a month. A fresh install opens to an
+empty grid and a dialog, so it isn't clear how to start. Bringing back a habit you tracked before
+means typing it again, and it comes back as a new, empty habit. People need one place that holds
+all their habits, where they choose which ones they track this month.
+
+## Requirements
+
+### Habit library
+- R1: Habits are global. They live in a library that has its own screen, **Habits**, reached from
+  the Month screen's top bar.
+- R2: Creating a habit adds it to the library so it can be reused in any month.
+- R3: Habits can be created and deleted in the library. Deleting asks for confirmation, and the
+  dialog states everything that will be lost:
+  - the habit leaves the library;
+  - if it is linked, it leaves the current month;
+  - **all its checkmarks in the current month are deleted, whether or not it is linked**, with the
+    number (a switched-off habit can still have kept checkmarks, R5);
+  - earlier months keep showing it and its checkmarks.
+- R6: Names are trimmed, must be 1–40 characters, and must be unique across the library, ignoring
+  case (deleted habits don't count). A rejected name shows the reason inline and keeps the sheet
+  open. In the New habit sheet, if the name matches a library habit that is **not** linked this
+  month, the sheet offers "Track <name> in <month> instead"; if it **is** linked, the sheet says
+  it is already tracked. The rename sheet only shows the reason.
+- R10: Names are global: renaming a habit changes its name in every month, past months included.
+  The rename sheet says so before saving.
+
+### Linking habits to the current month
+- R4: Any number of library habits can be linked to the current month. Only library habits can be
+  linked.
+- R5: Any number of habits can be unlinked from the current month. If an unlinked habit is linked
+  again in the same month, its checkmarks come back.
+- R7: When a habit is linked to the current month, the days before today show as unchecked
+  (read-only as always, 001 R4).
+- R9: A new month automatically carries over the habits linked to the previous month, with empty
+  checkboxes (as 001 R1).
+- R11: Linking and unlinking apply to the current month only. Past months are read-only (001 R6).
+- R12: A new habit is linked to the current month by default. The New habit sheet has a
+  "Track in <month>" switch that is on by default.
+
+### Experience (R8: smart, easy to use, user-friendly, elegant)
+- R8: The design canvas linked above is the visual reference. R13–R18 are the requirements taken
+  from it and are what gets tested; anything else on the canvas is guidance, not a requirement
+  (see Decisions, "Not built from the canvas notes").
+- R13: **Setup view (first launch).** Whenever the current month has no linked habits (a fresh
+  install, or a month where every habit was unlinked), the Month screen shows a setup view instead
+  of the grid: starter habits as one-tap chips (each one links the library habit with that name,
+  or creates and links it) plus "Create your own". No separate tutorial. The view stays until
+  "Start tracking", which needs at least one linked habit.
+- R14: **Today card.** On the current month, a card above the grid shows today's linked habits as
+  large tap targets with an "N of M done" count. The grid below shows the whole month.
+- R15: **One list, one switch.** The Habits screen lists every library habit in two sections,
+  "Tracking this month" and "Library". Each habit has an "In <month>" switch: on links it, off
+  unlinks it. Each row's subtitle says its state, checked in this order:
+  - linked: "N of D days", N = its checkmarks this month up to today, D = today's day of the month
+    (not the days since it was linked, see Decisions);
+  - not linked, with checkmarks this month: "Off · N checkmarks kept";
+  - linked in an earlier month: "Last tracked in <month>" (with the year if it isn't this year);
+  - otherwise: "Never tracked".
+- R16: **Rows don't jump.** Sections are decided when a visit to the Habits screen starts, i.e.
+  when it is opened from the Month screen. Rotating the phone or the app being restored doesn't
+  start a new visit. During a visit, toggling changes only the switch and the header count; rows
+  move between sections at the next visit. (Where a habit created during a visit appears: see
+  Open questions, Q1.)
+- R17: **Safe actions are undoable, not confirmed.** Unlinking shows a snackbar with Undo instead
+  of a dialog. Only Delete asks for confirmation, and it lives in a row's ⋯ menu, never as an
+  inline icon.
+- R18: Arabic and other right-to-left text and layouts are supported on both screens (as 001 R16).
+
+## Acceptance criteria
+Tests go in `app/src/test/java/com/example/habittracker/`; test names are given when written.
+
+- AC1 (R2, R4): Given an empty library, when "Read" is created with "Track in December" on, then
+  the library holds "Read" and December shows a Read column. — `HabitRulesTest`: *002 AC1…*; `MonthViewModelTest`, `HabitsViewModelTest`: *002 AC1 AC2…*
+- AC2 (R12): Given the switch is turned off in the New habit sheet, when "Read" is saved, then it
+  is in the library and not linked to December. — `HabitRulesTest`: *002 AC2…*; `MonthViewModelTest`, `HabitsViewModelTest`: *002 AC1 AC2…*
+- AC3 (R6): Blank, over-40-character and duplicate names (any case, after trimming, across the
+  whole library) are rejected with the matching reason. — `HabitRulesTest`: *002 AC3…* (three tests)
+- AC4 (R6): Given "Meditate" is in the library and not linked, when the user types "meditate " and
+  takes the offered action, then the existing Meditate is linked and no new habit is created. — `HabitRulesTest`: *002 AC4…*; `MonthViewModelTest`: *002 AC4…*
+- AC5 (R5): Given Read has 10 checkmarks in December, when it is unlinked and linked again in
+  December, then the same 10 checkmarks show. — `HabitRulesTest`: *002 AC5…*; `HabitsViewModelTest`: *002 AC5 AC6…*
+- AC6 (R5, R17): Given Read is unlinked, when Undo is tapped, then Read is linked again with its
+  checkmarks. — `HabitsViewModelTest`: *002 AC5 AC6…* (also checks Undo puts the column back in place)
+- AC7 (R7): Given today is the 13th, when Walk is linked, then the 1st–12th show unchecked and
+  read-only, and only the 13th can be ticked. — `HabitRulesTest`: *002 AC7…*
+- AC8 (R9): Given December has Water and Read linked, when January starts, then January has Water
+  and Read with no checkmarks, and December is unchanged. — `HabitRulesTest`: *002 AC8…*; `MonthViewModelTest`: *month rollover follows the new month…*
+- AC9 (R9): Given every habit was unlinked in December, when January starts, then January has no
+  habits (as 001 R2). — `HabitRulesTest`: *002 AC9…*
+- AC10 (R10): Given Read was tracked in November, when it is renamed "Read 20 pages" in December,
+  then November also shows "Read 20 pages" and its checkmarks are kept. — `HabitRulesTest`: *002 AC10…*; `HabitsViewModelTest`: *002 AC10…*
+- AC11 (R11): Linking or unlinking a habit in a past month is rejected by the rules, not only
+  hidden in the UI. — `HabitRulesTest`: *002 AC11…*; `HabitsViewModelTest`: *undo after a month rollover…*
+- AC12 (R3): Deleting a linked habit removes it from the library and from the current month, with
+  its checkmarks this month. Past months keep showing it and its checkmarks (decided: option A).
+  — `HabitRulesTest`: *002 AC12…*; `HabitsViewModelTest`: *002 AC12…*
+- AC15 (R3): Given Read is switched off in December with 10 checkmarks kept, when Delete is chosen,
+  then the dialog says its 10 checkmarks in December will be deleted; after confirming, they are
+  gone and November is unchanged. — **Not met (review finding F1)**: the deletion happens, but
+  the dialog only says "It's removed from your library." No test.
+- AC13 (R16): Toggling several switches on the Habits screen doesn't reorder rows; reopening the
+  screen does. — `HabitsViewModelTest`: *002 AC13 R16…* (the section logic). On an emulator, rows
+  stayed put while toggling; re-sorting on reopen was not checked there.
+- AC14 (R13, R14, R15, R18): Manual check on a device: first launch with starter chips, the Today
+  card, the Habits screen in an Arabic-locale phone. Checked on an emulator (English, light theme,
+  v1 data migrated): the Today card, the grid, the Habits screen, unlink + Undo, the New habit
+  sheet's inline duplicate message. **Not yet verified: first launch with an empty library, the
+  Arabic locale, the dark theme.**
+
+## Edge cases
+- Midnight while the Habits screen is open: row subtitles ("12 of 13 days") and the Today card
+  move to the new day.
+- Month rollover while the Habits screen is open: the header and switches move to the new month
+  ("In January"), and the inherited links show switched on.
+- Month rollover while the New habit sheet is open: "Track in <month>" applies to the new month.
+- Unlink, then the month ends, then link the same habit in the new month: the new month starts
+  empty. Checkmarks are per date, so December's stay in December.
+- Undo tapped after a month rollover: it re-links the habit in the month it was unlinked from
+  only if that month is still the current month; otherwise the snackbar is dismissed.
+- Renaming to a name that differs only in case from its own name (e.g. "read" → "Read") is allowed.
+- A long library (dozens of habits): the Habits screen scrolls, and the New habit button never
+  covers the last row's switch.
+- Long names (40 characters) and Arabic names in the Today card, the grid header and list rows.
+- Migration: v1 data stores a habit list per month. Each distinct habit id becomes one library
+  habit, named after its most recent month. Each month's list becomes that month's links.
+  Because names are global (R10), **past months show a habit's latest name after the upgrade**
+  (a habit renamed in v1.0 loses its old name in earlier months).
+- Migration is one-way: the v1 file is replaced by the first save after the upgrade, and a v1.0
+  app would set a v2 file aside as "newer" and start empty. See Open questions, Q2.
+- Deleting a habit that is switched off but has checkmarks this month (R3, AC15).
+- Renaming a habit to the name of a deleted habit is allowed (R6). A past month that tracked both
+  then shows two columns with the same name.
+- The app restored straight onto the Habits screen while data is still loading (R16).
+- App killed mid-save, damaged file, newer-version file: as 001 R18–R19.
+- Device clock moved backwards: the Habits screen never edits a month that hasn't started (001 R14).
+
+## Out of scope
+- Reordering habits, in the library or in a month.
+- Linking or unlinking in past months, and setting up next month before it starts.
+- Archiving habits (hiding them from the library without deleting).
+- Per-habit icons, colours, schedules (e.g. "weekdays only") or targets.
+- Statistics, streaks and reminders beyond the "N of M done" count and row subtitles.
+- Export, import or cloud sync.
+
+## Open questions
+The two questions from before building were answered (see Decisions). Raised by the review:
+
+- Q1 (R16): Where does a habit created during a visit appear, or one tracked through "Track
+  <name> instead"? Today it is listed under **Library** with its switch on until the next visit,
+  which reads as "not tracked". Recommendation: append it to the end of "Tracking this month" if
+  it is linked, otherwise to "Library". This doesn't reorder existing rows, so it keeps R16.
+- Q2 (migration): Keep a one-time copy of the v1 file (e.g. `habits.v1.json`) before the first
+  v2 save? It costs a few lines and makes the upgrade reversible if v1.1 has a bug. The data is
+  the user's whole history. Recommendation: yes, before release.
+
+## Review (TL, 2026-12-13)
+Requirements traced against the code on `feat/002-split-views` (uncommitted working tree). 90 unit
+tests pass on three clean runs; the debug APK builds.
+
+| #  | Finding                                                                                     | Severity | Status |
+|----|---------------------------------------------------------------------------------------------|----------|--------|
+| F1 | Delete on a switched-off habit deletes its kept checkmarks this month, but the dialog only says "It's removed from your library." Breaks R3 ("says what will be lost"); untested (AC15). | Must fix | Open |
+| F2 | Migration is one-way with no copy of the v1 file (Q2).                                       | Should fix before release | Open |
+| F3 | A habit created during a visit is listed under "Library" while switched on (Q1). The test checks the switch, not the section. | Should fix | Open |
+| F4 | The section snapshot is retaken on rotation, so rows re-sort, and it is empty when the app is restored onto the Habits screen while loading, so rows jump for that visit (R16 as now worded). | Minor | Open |
+| F5 | The Habits screen's load-error state has no Retry button (the Month screen has one).          | Minor | Open |
+| F6 | If the device clock moved back across a month boundary, deleting a habit doesn't remove it from the later month's links. After the clock is fixed, that month shows a deleted column the Habits screen can't switch off. | Minor (rare) | Open |
+
+## Decisions
+- **New months inherit the previous month's links** (R9). This keeps the original goal of no
+  manual setup each month.
+- **Names are global** (R10). One habit, one name, everywhere. This replaces 001's "each month
+  stores its own copy of its habit list" for names; a month still stores which habits are linked.
+- **Library and month selection share one screen.** A switch per habit, not a separate picker,
+  so linking several habits is several taps on one screen.
+- **Unlinking is soft.** Checkmarks are stored per date and habit id and are never deleted on
+  unlink, so re-linking brings them back (R5). Only Delete removes data.
+- **Create links by default** (R12). People usually create a habit to start it now.
+- **Month stays the home screen.** It is used daily; Habits is visited occasionally, so it gets a
+  top-bar icon rather than a bottom navigation bar.
+- **Data format moves to `"version": 2`**: a habit library plus per-month lists of linked habit
+  ids. v1 files are migrated on load (see Edge cases).
+- **Deleting keeps history (option A).** A deleted habit stays in the data as a tombstone
+  (`"deleted": true`): it leaves the library and the current month, with this month's checkmarks,
+  and past months still show its name and checkmarks. Its name can be used again by a new habit.
+- **Starter habits** are the canvas's seven (Drink water, Read, Walk 30 min, Meditate, Sleep by 11,
+  No sugar, Stretch), English only. A chip links the library habit with that name if there is one,
+  so it never creates a duplicate; tapping a selected chip unlinks it (soft, as R5).
+- **First launch stays up until "Start tracking"**, so the user can pick several chips. When the
+  library already holds habits not linked this month, it also offers "Choose from your habits".
+- **Undo restores the column position.** Unlinking remembers the habit's column; Undo puts it back
+  there. Switching a habit on in any other way makes it the last column.
+- **Row subtitle for a tracked habit is "N of D days"**, D being the days so far this month. The
+  canvas's "Added Dec 10 · 2 days" would need the date each link was made, which isn't stored.
+- **Migration of same-name habits.** v1 gave a re-added name a new id, so two ids can share a name.
+  The one tracked most recently stays in the library; the others become deleted habits (history only).
+- **Not built from the canvas notes:** long-press on a grid column header to unlink (not a
+  requirement; unlinking is on the Habits screen), and the Inter font (the system font is used).
+- **Theme** uses the canvas palette instead of the phone's wallpaper colours, with a matching dark
+  palette (the canvas is light only).

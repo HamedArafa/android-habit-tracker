@@ -1,7 +1,6 @@
 package com.example.habittracker.ui
 
 import com.example.habittracker.data.HabitRepository
-import com.example.habittracker.data.HabitStore
 import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
@@ -12,66 +11,46 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.time.Clock
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class HabitViewModelTest {
+class MonthViewModelTest {
     private val quran = Habit("quran", "Quran")
     private val ddia = Habit("ddia", "DDIA")
     private val dec7 = LocalDate.of(2026, 12, 7)
-    private val decData = TrackerData(plans = mapOf(YearMonth.of(2026, 12) to listOf(quran, ddia)))
-
-    private class MutableClock(date: LocalDate, hour: Int = 12) : Clock() {
-        private var now: Instant = date.atTime(hour, 0).toInstant(ZoneOffset.UTC)
-        override fun getZone(): ZoneId = ZoneOffset.UTC
-        override fun withZone(zone: ZoneId?): Clock = this
-        override fun instant(): Instant = now
-        fun set(date: LocalDate, hour: Int = 12) {
-            now = date.atTime(hour, 0).toInstant(ZoneOffset.UTC)
-        }
-    }
-
-    private class MemoryStore(var data: TrackerData) : HabitStore {
-        override suspend fun load() = data
-        override suspend fun save(data: TrackerData) { this.data = data }
-    }
+    private val dec = YearMonth.of(2026, 12)
+    private val decData = TrackerData(habits = listOf(quran, ddia), links = mapOf(dec to listOf("quran", "ddia")))
 
     @Before fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.vm(
-        data: TrackerData,
-        clock: MutableClock,
-    ): HabitViewModel {
+    private fun TestScope.vm(data: TrackerData, clock: MutableClock): MonthViewModel {
         val ids = generateSequence(1) { it + 1 }.map { "id$it" }.iterator()
         val repo = HabitRepository(MemoryStore(data), backgroundScope)
-        val viewModel = HabitViewModel(repo, clock, idGenerator = { ids.next() }, clockPollMillis = 1_000)
+        val viewModel = MonthViewModel(repo, clock, idGenerator = { ids.next() }, clockPollMillis = 1_000)
         viewModel.uiState.launchIn(backgroundScope) // keep the WhileSubscribed upstream alive
         return viewModel
     }
 
-    private fun HabitViewModel.ready() = uiState.value as HabitUiState.Ready
+    private fun MonthViewModel.ready() = uiState.value as MonthUiState.Ready
 
     @Test fun `starts loading then shows data`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
-        assertEquals(HabitUiState.Loading, vm.uiState.value)
+        assertEquals(MonthUiState.Loading, vm.uiState.value)
         runCurrent()
-        assertTrue(vm.uiState.value is HabitUiState.Ready)
+        assertTrue(vm.uiState.value is MonthUiState.Ready)
     }
 
     @Test fun `shows every day of the month including future days`() = runTest {
@@ -91,15 +70,16 @@ class HabitViewModelTest {
         assertEquals(29, vm.ready().days.size)
     }
 
-    @Test fun `toggle today is applied and shows in state`() = runTest {
+    @Test fun `toggle today is applied and shows in state and the today card`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
         runCurrent()
         vm.setCompleted(dec7, "quran", true)
         runCurrent()
         assertEquals(setOf("quran"), vm.ready().days.single { it.isToday }.completed)
+        assertEquals(setOf("quran"), vm.ready().todayDone)
         vm.setCompleted(dec7, "quran", false)
         runCurrent()
-        assertEquals(emptySet<String>(), vm.ready().days.single { it.isToday }.completed)
+        assertEquals(emptySet<String>(), vm.ready().todayDone)
     }
 
     @Test fun `toggling a past or future day is ignored`() = runTest {
@@ -120,6 +100,7 @@ class HabitViewModelTest {
         clock.set(dec7.plusDays(1), hour = 0)
         advanceTimeBy(1_500)
         assertEquals(dec7.plusDays(1), vm.ready().days.single { it.isEditable }.date)
+        assertEquals(dec7.plusDays(1), vm.ready().today)
         // a stale tap on yesterday's row is rejected by the rules
         vm.setCompleted(dec7, "quran", true)
         runCurrent()
@@ -132,7 +113,7 @@ class HabitViewModelTest {
         val clock = MutableClock(dec31, hour = 23)
         val vm = vm(data, clock)
         runCurrent()
-        assertEquals(YearMonth.of(2026, 12), vm.ready().month)
+        assertEquals(dec, vm.ready().month)
 
         clock.set(LocalDate.of(2027, 1, 1), hour = 0)
         advanceTimeBy(1_500)
@@ -140,7 +121,7 @@ class HabitViewModelTest {
         assertEquals(YearMonth.of(2027, 1), ready.month)
         assertEquals(listOf(quran, ddia), ready.habits)
         assertTrue(ready.days.all { it.completed.isEmpty() })
-        assertTrue(ready.canEditHabits)
+        assertTrue(ready.isCurrentMonth)
     }
 
     @Test fun `navigation goes back freely but never into the future`() = runTest {
@@ -149,19 +130,19 @@ class HabitViewModelTest {
         assertFalse(vm.ready().canGoToNextMonth)
 
         vm.nextMonth(); runCurrent()
-        assertEquals(YearMonth.of(2026, 12), vm.ready().month)
+        assertEquals(dec, vm.ready().month)
 
         vm.previousMonth(); runCurrent()
         assertEquals(YearMonth.of(2026, 11), vm.ready().month)
         assertTrue(vm.ready().canGoToNextMonth)
-        assertFalse(vm.ready().canEditHabits)
         assertFalse(vm.ready().isCurrentMonth)
+        assertNull(vm.ready().todayDone) // no Today card on a past month
         assertTrue(vm.ready().days.none { it.isEditable })
 
         vm.previousMonth(); runCurrent()
         assertEquals(YearMonth.of(2026, 10), vm.ready().month)
         vm.nextMonth(); vm.nextMonth(); runCurrent()
-        assertEquals(YearMonth.of(2026, 12), vm.ready().month)
+        assertEquals(dec, vm.ready().month)
         assertFalse(vm.ready().canGoToNextMonth)
     }
 
@@ -187,9 +168,10 @@ class HabitViewModelTest {
         assertEquals(YearMonth.of(2026, 10), vm.ready().month)
     }
 
-    @Test fun `past months show their own history`() = runTest {
+    @Test fun `past months show their own columns with current names`() = runTest {
         val data = TrackerData(
-            plans = mapOf(YearMonth.of(2026, 11) to listOf(quran), YearMonth.of(2026, 12) to listOf(ddia)),
+            habits = listOf(quran, ddia),
+            links = mapOf(YearMonth.of(2026, 11) to listOf("quran"), dec to listOf("ddia")),
             completions = setOf(Completion(LocalDate.of(2026, 11, 3), "quran")),
         )
         val vm = vm(data, MutableClock(dec7))
@@ -200,34 +182,55 @@ class HabitViewModelTest {
         assertEquals(setOf("quran"), vm.ready().days[2].completed)
     }
 
-    @Test fun `add rename remove flow through to state and report errors`() = runTest {
+    // ---- first launch (002 R13) --------------------------------------------------------------
+
+    @Test fun `002 R13 - starter chips create and link, and a second tap unlinks`() = runTest {
         val vm = vm(TrackerData(), MutableClock(dec7))
         runCurrent()
         assertTrue(vm.ready().habits.isEmpty())
+        assertTrue(vm.ready().starters.none { it.selected })
 
-        assertEquals(HabitError.BlankName, vm.addHabit("  "))
-        assertEquals(null, vm.addHabit(" Run "))
+        assertNull(vm.toggleStarter("Drink water"))
+        assertNull(vm.toggleStarter("Read"))
         runCurrent()
-        assertEquals(listOf("Run"), vm.ready().habits.map { it.name })
-        val id = vm.ready().habits.single().id
-        assertEquals(HabitError.DuplicateName, vm.addHabit("run"))
+        assertEquals(listOf("Drink water", "Read"), vm.ready().habits.map { it.name })
+        assertEquals(setOf("Drink water", "Read"), vm.ready().starters.filter { it.selected }.map { it.name }.toSet())
 
-        assertEquals(null, vm.renameHabit(id, "Swim"))
+        assertNull(vm.toggleStarter("Read"))
         runCurrent()
-        assertEquals("Swim", vm.ready().habits.single().name)
+        assertEquals(listOf("Drink water"), vm.ready().habits.map { it.name })
+        // Unlinked, not deleted: tapping again links the same habit, no duplicate.
+        assertEquals(2, vm.ready().library.size)
+        vm.toggleStarter("Read"); runCurrent()
+        assertEquals(2, vm.ready().library.size)
+        assertEquals(listOf("Drink water", "Read"), vm.ready().habits.map { it.name })
+    }
 
-        vm.setCompleted(dec7, id, true)
+    @Test fun `002 AC1 AC2 - create your own respects the track switch`() = runTest {
+        val vm = vm(TrackerData(), MutableClock(dec7))
         runCurrent()
-        assertEquals(setOf(id), vm.ready().days.single { it.isToday }.completed)
-        assertEquals(null, vm.removeHabit(id))
+        assertEquals(HabitError.BlankName, vm.createHabit("  ", link = true))
+        assertNull(vm.createHabit("Read", link = true))
+        assertNull(vm.createHabit("Walk", link = false))
         runCurrent()
-        assertTrue(vm.ready().habits.isEmpty())
-        assertTrue(vm.ready().days.all { it.completed.isEmpty() })
-        assertEquals(HabitError.UnknownHabit, vm.removeHabit(id))
+        assertEquals(listOf("Read"), vm.ready().habits.map { it.name })
+        assertEquals(listOf("Read", "Walk"), vm.ready().library.map { it.name })
+        assertEquals(HabitError.DuplicateName, vm.createHabit("walk ", link = true))
+    }
+
+    @Test fun `002 AC4 - track existing instead links the library habit`() = runTest {
+        val vm = vm(TrackerData(habits = listOf(Habit("med", "Meditate"))), MutableClock(dec7))
+        runCurrent()
+        assertNull(vm.trackExisting("med"))
+        runCurrent()
+        assertEquals(listOf("Meditate"), vm.ready().habits.map { it.name })
+        assertEquals(1, vm.ready().library.size)
+        assertEquals(setOf("med"), vm.ready().linkedNow)
     }
 
     @Test fun `editing while data is still loading is rejected`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
-        assertEquals(HabitError.NotReady, vm.addHabit("Run"))
+        assertEquals(HabitError.NotReady, vm.createHabit("Run", link = true))
+        assertEquals(HabitError.NotReady, vm.toggleStarter("Read"))
     }
 }
