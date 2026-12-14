@@ -18,7 +18,9 @@ data class NameProblem(val error: HabitError, val existing: Habit? = null)
  * randomness (ids are passed in), so every rule is trivially testable.
  *
  * Rules:
- *  - Only *today* can be checked/unchecked, and only for a habit linked to today's month (001 R4–R5).
+ *  - Only *today* can be checked/unchecked, and only for a library habit linked to today's month
+ *    (001 R4–R5); an archived habit can't be ticked.
+ *  - No rule removes a checkmark except unticking today: not unlinking, not deleting (002 R3, R5).
  *  - Linking and unlinking apply to the *current* month only; past months are history (002 R11).
  *  - Names are trimmed, 1–40 characters and unique across the library, ignoring case (002 R6).
  *  - The first change to a month's links materialises that month's list from the inherited one.
@@ -34,6 +36,7 @@ object HabitRules {
         completed: Boolean,
     ): Outcome {
         if (date != today) return Outcome.Failed(HabitError.NotToday)
+        if (data.libraryHabit(habitId) == null) return Outcome.Failed(HabitError.UnknownHabit)
         if (!data.isLinked(YearMonth.from(date), habitId)) return Outcome.Failed(HabitError.UnknownHabit)
         val completion = Completion(date, habitId)
         val updated = if (completed) data.completions + completion else data.completions - completion
@@ -68,18 +71,15 @@ object HabitRules {
     }
 
     /**
-     * Removes a habit from the library and from the current month, with its checkmarks this month
-     * (002 R3, AC12). Earlier months keep showing it and its checkmarks.
+     * Delete archives (002 R3, AC12, AC15): the habit leaves the library and, if linked, the current
+     * month. No data is removed: all its checkmarks are kept, and past months still show it.
      */
     fun deleteHabit(data: TrackerData, today: LocalDate, id: String): Outcome {
         if (data.libraryHabit(id) == null) return Outcome.Failed(HabitError.UnknownHabit)
         val month = YearMonth.from(today)
-        val tombstoned = data.copy(
-            habits = data.habits.map { if (it.id == id) it.copy(deleted = true) else it },
-            completions = data.completions.filterNot { it.habitId == id && YearMonth.from(it.date) == month }.toSet(),
-        )
+        val archived = data.copy(habits = data.habits.map { if (it.id == id) it.copy(archived = true) else it })
         return Outcome.Ok(
-            if (data.isLinked(month, id)) tombstoned.withLinks(month, data.linkedIds(month) - id) else tombstoned,
+            if (data.isLinked(month, id)) archived.withLinks(month, data.linkedIds(month) - id) else archived,
         )
     }
 
@@ -123,7 +123,7 @@ object HabitRules {
     private fun findByName(data: TrackerData, clean: String): Habit? = findByName(data.library, clean)
 
     private fun findByName(library: List<Habit>, clean: String): Habit? =
-        library.firstOrNull { !it.deleted && it.name.equals(clean, ignoreCase = true) }
+        library.firstOrNull { !it.archived && it.name.equals(clean, ignoreCase = true) }
 
     private fun linkIn(data: TrackerData, month: YearMonth, id: String, position: Int? = null): Outcome {
         if (data.isLinked(month, id)) return Outcome.Ok(data)

@@ -39,7 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -205,7 +204,10 @@ fun HabitNameSheet(
     }
 }
 
-/** Delete is the only destructive action, so it alone is confirmed, saying what is lost (002 R3, R17). */
+/**
+ * Delete archives the habit (002 R3). No data is lost, but the app has no way to restore an archived
+ * habit, so it alone is confirmed (R17), saying exactly what happens.
+ */
 @Composable
 fun DeleteHabitDialog(row: HabitRow, month: YearMonth, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val monthName = month.format(monthNameFormat)
@@ -215,15 +217,10 @@ fun DeleteHabitDialog(row: HabitRow, month: YearMonth, onConfirm: () -> Unit, on
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    when {
-                        !row.linked -> stringResource(R.string.delete_body_library)
-                        row.checkmarksThisMonth == 0 -> stringResource(R.string.delete_body_linked_none, monthName)
-                        else -> pluralStringResource(
-                            R.plurals.delete_body_linked, row.checkmarksThisMonth, row.checkmarksThisMonth, monthName,
-                        )
-                    },
+                    if (row.linked) stringResource(R.string.delete_body_linked, monthName)
+                    else stringResource(R.string.delete_body_library),
                 )
-                Text(stringResource(R.string.delete_history))
+                Text(stringResource(R.string.delete_kept))
                 if (row.linked) {
                     Text(
                         stringResource(R.string.delete_break_hint),

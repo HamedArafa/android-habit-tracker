@@ -79,12 +79,8 @@
 
     <!-- Delete dialog -->
     <string name="delete_title">Delete “%1$s”?</string>
-    <plurals name="delete_body_linked">
-        <item quantity="one">It\'s removed from your library and from %2$s, with its %1$d checkmark this month.</item>
-        <item quantity="other">It\'s removed from your library and from %2$s, with its %1$d checkmarks this month.</item>
-    </plurals>
-    <string name="delete_body_linked_none">It\'s removed from your library and from %1$s.</string>
-    <string name="delete_body_library">It\'s removed from your library.</string>
-    <string name="delete_history">Earlier months keep their record.</string>
+    <string name="delete_body_linked">It leaves your library and %1$s.</string>
+    <string name="delete_body_library">It leaves your library.</string>
+    <string name="delete_kept">Its checkmarks are kept, and past months still show it.</string>
     <string name="delete_break_hint">Just taking a break? Switch it off instead. That keeps everything.</string>
 </resources>

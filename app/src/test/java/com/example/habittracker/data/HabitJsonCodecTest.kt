@@ -19,9 +19,9 @@ class HabitJsonCodecTest {
         assertEquals(TrackerData(), roundTrip(TrackerData()))
     }
 
-    @Test fun `full data round-trips including unicode quotes and deleted habits`() {
+    @Test fun `full data round-trips including unicode quotes and archived habits`() {
         val data = TrackerData(
-            habits = listOf(Habit("a", "جماعة الفجر"), Habit("b", "say \"hi\" \\ \n"), Habit("c", "Old", deleted = true)),
+            habits = listOf(Habit("a", "جماعة الفجر"), Habit("b", "say \"hi\" \\ \n"), Habit("c", "Old", archived = true)),
             links = mapOf(nov to listOf("a", "b", "c"), dec to listOf("b", "a")),
             completions = setOf(
                 Completion(LocalDate.of(2026, 11, 30), "a"),
@@ -75,7 +75,7 @@ class HabitJsonCodecTest {
             "completions":{"2026-10-05":["r1"]}}"""
         val data = HabitJsonCodec.decode(v1)
         assertEquals(listOf(Habit("r2", "run")), data.library)
-        assertEquals(Habit("r1", "Run", deleted = true), data.habit("r1"))
+        assertEquals(Habit("r1", "Run", archived = true), data.habit("r1"))
         assertEquals(listOf("Run"), data.habitsFor(YearMonth.of(2026, 10)).map { it.name })
     }
 

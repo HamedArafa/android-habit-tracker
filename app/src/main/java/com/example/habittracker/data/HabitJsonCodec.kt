@@ -12,7 +12,7 @@ import java.time.YearMonth
  * Versioned JSON format. Version 2 (feature 002):
  * ```
  * {"version":2,
- *  "habits":[{"id":"..","name":".."}, {"id":"..","name":"..","deleted":true}],
+ *  "habits":[{"id":"..","name":".."}, {"id":"..","name":"..","archived":true}],
  *  "links":{"2026-12":["habitId", ...]},
  *  "completions":{"2026-12-01":["habitId", ...]}}
  * ```
@@ -28,7 +28,7 @@ object HabitJsonCodec {
         val habits = JSONArray(
             data.habits.map { habit ->
                 JSONObject().put("id", habit.id).put("name", habit.name).apply {
-                    if (habit.deleted) put("deleted", true)
+                    if (habit.archived) put("archived", true)
                 }
             },
         )
@@ -53,7 +53,7 @@ object HabitJsonCodec {
 
     private fun decodeV2(root: JSONObject): TrackerData {
         val habits = root.getJSONArray("habits").objects().map {
-            Habit(it.getString("id"), it.getString("name"), it.optBoolean("deleted", false))
+            Habit(it.getString("id"), it.getString("name"), it.optBoolean("archived", false))
         }
         val ids = habits.map { it.id }.toSet()
         require(ids.size == habits.size) { "Duplicate habit id" }
@@ -74,7 +74,7 @@ object HabitJsonCodec {
      *
      * v1 names were unique per month only: removing a habit and re-adding the name made a new id. Two
      * ids with the same name (ignoring case) can't both be in the library (002 R6), so the one tracked
-     * most recently stays and the others become deleted habits, which past months still show.
+     * most recently stays and the others become archived habits, which past months still show.
      */
     internal fun migrateV1(plans: Map<YearMonth, List<Habit>>, completions: Set<Completion>): TrackerData {
         val ordered = plans.toSortedMap()
@@ -90,7 +90,7 @@ object HabitJsonCodec {
             .groupBy { latestName.getValue(it).trim().lowercase() }
             .values
             .mapTo(HashSet()) { sameName -> sameName.maxBy { lastSeen.getValue(it) } }
-        val habits = latestName.map { (id, name) -> Habit(id, name, deleted = id !in keep) }
+        val habits = latestName.map { (id, name) -> Habit(id, name, archived = id !in keep) }
         return TrackerData(
             habits = habits,
             links = ordered.mapValues { (_, list) -> list.map { it.id } },

@@ -1,5 +1,6 @@
 package com.example.habittracker.domain
 
+import com.example.habittracker.data.HabitJsonCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -146,12 +147,6 @@ class HabitRulesTest {
         assertEquals(ddia, HabitRules.nameProblem(data, "  DdIa ", ignoreId = null)?.existing)
     }
 
-    @Test fun `a deleted habit's name can be used again`() {
-        val deleted = ok(HabitRules.deleteHabit(withHabits, today, "quran"))
-        val after = ok(HabitRules.createHabit(deleted, today, "q2", "Quran", link = true))
-        assertEquals(listOf("DDIA", "Quran"), after.habitsFor(dec).map { it.name })
-    }
-
     @Test fun `arabic names work`() {
         val after = ok(HabitRules.createHabit(TrackerData(), today, "n", "حزب القران", link = true))
         assertEquals("حزب القران", after.habitsFor(dec).single().name)
@@ -219,8 +214,8 @@ class HabitRulesTest {
 
     @Test fun `only library habits can be linked`() {
         assertEquals(HabitError.UnknownHabit, err(HabitRules.link(withHabits, today, dec, "ghost")))
-        val deleted = ok(HabitRules.deleteHabit(withHabits, today, "quran"))
-        assertEquals(HabitError.UnknownHabit, err(HabitRules.link(deleted, today, dec, "quran")))
+        val archived = ok(HabitRules.deleteHabit(withHabits, today, "quran"))
+        assertEquals(HabitError.UnknownHabit, err(HabitRules.link(archived, today, dec, "quran")))
     }
 
     @Test fun `unlinking the last habit leaves an explicitly empty month`() {
@@ -249,28 +244,59 @@ class HabitRulesTest {
         assertEquals(HabitError.DuplicateName, err(HabitRules.renameHabit(withHabits, "quran", "ddia")))
     }
 
-    @Test fun `renaming unknown deleted or to blank is rejected`() {
+    @Test fun `renaming unknown archived or to blank is rejected`() {
         assertEquals(HabitError.UnknownHabit, err(HabitRules.renameHabit(withHabits, "x", "A")))
-        val deleted = ok(HabitRules.deleteHabit(withHabits, today, "quran"))
-        assertEquals(HabitError.UnknownHabit, err(HabitRules.renameHabit(deleted, "quran", "A")))
+        val archived = ok(HabitRules.deleteHabit(withHabits, today, "quran"))
+        assertEquals(HabitError.UnknownHabit, err(HabitRules.renameHabit(archived, "quran", "A")))
         assertEquals(HabitError.BlankName, err(HabitRules.renameHabit(withHabits, "quran", " ")))
     }
 
-    // ---- deleting (002 R3, decision A) -------------------------------------------------------
+    // ---- deleting archives (002 R3) -----------------------------------------------------------
 
-    @Test fun `002 AC12 - deleting removes the habit from the library and this month but past months keep it`() {
-        val novTick = Completion(LocalDate.of(2026, 11, 20), "quran")
-        val data = TrackerData(
-            habits = listOf(quran, ddia),
-            links = mapOf(nov to listOf("quran"), dec to listOf("quran", "ddia")),
-            completions = setOf(novTick, Completion(today, "quran"), Completion(today, "ddia")),
-        )
-        val after = ok(HabitRules.deleteHabit(data, today, "quran"))
+    /** Quran tracked in November and December, ticked on Nov 20 and today; DDIA ticked today. */
+    private val beforeDelete = TrackerData(
+        habits = listOf(quran, ddia),
+        links = mapOf(nov to listOf("quran"), dec to listOf("quran", "ddia")),
+        completions = setOf(Completion(LocalDate.of(2026, 11, 20), "quran"), Completion(today, "quran"), Completion(today, "ddia")),
+    )
+
+    /** Everything an archived habit must satisfy (002 R3): nothing removed, and out of reach. */
+    private fun assertArchived(before: TrackerData, after: TrackerData, id: String) {
+        assertEquals("no checkmark is removed", before.completions, after.completions)
+        assertEquals(true, after.habit(id)?.archived)
+        assertTrue(after.library.none { it.id == id })
+        assertTrue(!after.isLinked(dec, id) && !after.isLinked(jan, id))
+        assertEquals(HabitError.UnknownHabit, err(HabitRules.link(after, today, dec, id)))
+        assertEquals(HabitError.UnknownHabit, err(HabitRules.setCompleted(after, today, today, id, true)))
+        assertEquals(HabitError.UnknownHabit, err(HabitRules.setCompleted(after, today, today, id, false)))
+        assertEquals("past months unchanged", before.habitsFor(nov), after.habitsFor(nov).map { it.copy(archived = false) })
+        assertEquals(after, HabitJsonCodec.decode(HabitJsonCodec.encode(after)))
+    }
+
+    @Test fun `002 AC12 - deleting a linked habit archives it and removes no checkmarks`() {
+        val after = ok(HabitRules.deleteHabit(beforeDelete, today, "quran"))
+        assertArchived(beforeDelete, after, "quran")
         assertEquals(listOf(ddia), after.library)
         assertEquals(listOf(ddia), after.habitsFor(dec))
-        assertEquals(setOf(novTick, Completion(today, "ddia")), after.completions)
+        assertEquals(2, after.checkmarks("quran", nov) + after.checkmarks("quran", dec)) // still stored
         assertEquals(listOf("Quran"), after.habitsFor(nov).map { it.name })
         assertEquals(listOf(ddia), after.habitsFor(jan)) // and it doesn't come back next month
+    }
+
+    @Test fun `002 AC15 - deleting a switched-off habit keeps its checkmarks this month`() {
+        val off = ok(HabitRules.unlink(readTenTicks, today, dec, "read"))
+        val after = ok(HabitRules.deleteHabit(off, today, "read"))
+        assertArchived(off, after, "read")
+        assertEquals(10, after.checkmarks("read", dec))
+        assertEquals(off.links, after.links)
+    }
+
+    @Test fun `an archived name doesn't block a new habit, which starts empty`() {
+        val after = ok(HabitRules.deleteHabit(beforeDelete, today, "quran"))
+        val again = ok(HabitRules.createHabit(after, today, "q2", "QURAN", link = true))
+        assertEquals(listOf("DDIA", "QURAN"), again.habitsFor(dec).map { it.name })
+        assertEquals(0, again.checkmarks("q2", dec))
+        assertEquals(1, again.checkmarks("quran", dec)) // the archived one's checkmark is still there
     }
 
     @Test fun `deleting an unlinked habit keeps the month's links as they were`() {

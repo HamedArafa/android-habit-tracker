@@ -19,15 +19,15 @@ all their habits, where they choose which ones they track this month.
 - R1: Habits are global. They live in a library that has its own screen, **Habits**, reached from
   the Month screen's top bar.
 - R2: Creating a habit adds it to the library so it can be reused in any month.
-- R3: Habits can be created and deleted in the library. Deleting asks for confirmation, and the
-  dialog states everything that will be lost:
-  - the habit leaves the library;
-  - if it is linked, it leaves the current month;
-  - **all its checkmarks in the current month are deleted, whether or not it is linked**, with the
-    number (a switched-off habit can still have kept checkmarks, R5);
-  - earlier months keep showing it and its checkmarks.
+- R3: Habits can be created and deleted in the library. **Deleting archives the habit; no data is
+  ever removed.** An archived habit leaves the library and, if it is linked, the current month. All
+  its checkmarks are kept, this month's included, and past months still show it with them. It can't
+  be linked or ticked again, and its name doesn't block a new habit (a new habit with that name
+  starts empty). The app can't show or restore archived habits, so deleting asks for confirmation;
+  the dialog says it leaves the library (and <month>, if linked), that its checkmarks are kept and
+  that past months still show it, and suggests switching it off instead.
 - R6: Names are trimmed, must be 1–40 characters, and must be unique across the library, ignoring
-  case (deleted habits don't count). A rejected name shows the reason inline and keeps the sheet
+  case (archived habits don't count). A rejected name shows the reason inline and keeps the sheet
   open. In the New habit sheet, if the name matches a library habit that is **not** linked this
   month, the sheet offers "Track <name> in <month> instead"; if it **is** linked, the sheet says
   it is already tracked. The rename sheet only shows the reason.
@@ -101,13 +101,15 @@ Tests go in `app/src/test/java/com/example/habittracker/`; test names are given 
   then November also shows "Read 20 pages" and its checkmarks are kept. — `HabitRulesTest`: *002 AC10…*; `HabitsViewModelTest`: *002 AC10…*
 - AC11 (R11): Linking or unlinking a habit in a past month is rejected by the rules, not only
   hidden in the UI. — `HabitRulesTest`: *002 AC11…*; `HabitsViewModelTest`: *undo after a month rollover…*
-- AC12 (R3): Deleting a linked habit removes it from the library and from the current month, with
-  its checkmarks this month. Past months keep showing it and its checkmarks (decided: option A).
-  — `HabitRulesTest`: *002 AC12…*; `HabitsViewModelTest`: *002 AC12…*
-- AC15 (R3): Given Read is switched off in December with 10 checkmarks kept, when Delete is chosen,
-  then the dialog says its 10 checkmarks in December will be deleted; after confirming, they are
-  gone and November is unchanged. — **Not met (review finding F1)**: the deletion happens, but
-  the dialog only says "It's removed from your library." No test.
+- AC12 (R3): Given Quran is linked in December and was tracked in November, when it is deleted,
+  then it is archived: it leaves the library and December (and doesn't come back in January), no
+  checkmark is removed in any month, it can't be linked or ticked, November still shows it, and the
+  data round-trips through the file format. — `HabitRulesTest`: *002 AC12…*; `HabitsViewModelTest`:
+  *002 AC12…*
+- AC15 (R3): Given Read is switched off in December with 10 checkmarks kept, when it is deleted,
+  then the same holds and its 10 December checkmarks are still stored. Creating a new "Read"
+  afterwards makes a new, empty habit. — `HabitRulesTest`: *002 AC15…*, *an archived name doesn't
+  block a new habit…*. The dialog text is a manual check.
 - AC13 (R16): Toggling several switches on the Habits screen doesn't reorder rows; reopening the
   screen does. — `HabitsViewModelTest`: *002 AC13 R16…* (the section logic). On an emulator, rows
   stayed put while toggling; re-sorting on reopen was not checked there.
@@ -137,9 +139,9 @@ Tests go in `app/src/test/java/com/example/habittracker/`; test names are given 
   (a habit renamed in v1.0 loses its old name in earlier months).
 - Migration is one-way: the v1 file is replaced by the first save after the upgrade, and a v1.0
   app would set a v2 file aside as "newer" and start empty. See Open questions, Q2.
-- Deleting a habit that is switched off but has checkmarks this month (R3, AC15).
-- Renaming a habit to the name of a deleted habit is allowed (R6). A past month that tracked both
-  then shows two columns with the same name.
+- Deleting a habit that is switched off but has checkmarks this month: they are kept (R3, AC15).
+- Creating or renaming a habit to the name of an archived habit is allowed (R6). A past month that
+  tracked both then shows two columns with the same name.
 - The app restored straight onto the Habits screen while data is still loading (R16).
 - App killed mid-save, damaged file, newer-version file: as 001 R18–R19.
 - Device clock moved backwards: the Habits screen never edits a month that hasn't started (001 R14).
@@ -147,7 +149,7 @@ Tests go in `app/src/test/java/com/example/habittracker/`; test names are given 
 ## Out of scope
 - Reordering habits, in the library or in a month.
 - Linking or unlinking in past months, and setting up next month before it starts.
-- Archiving habits (hiding them from the library without deleting).
+- Viewing or restoring archived habits.
 - Per-habit icons, colours, schedules (e.g. "weekdays only") or targets.
 - Statistics, streaks and reminders beyond the "N of M done" count and row subtitles.
 - Export, import or cloud sync.
@@ -169,7 +171,7 @@ tests pass on three clean runs; the debug APK builds.
 
 | #  | Finding                                                                                     | Severity | Status |
 |----|---------------------------------------------------------------------------------------------|----------|--------|
-| F1 | Delete on a switched-off habit deletes its kept checkmarks this month, but the dialog only says "It's removed from your library." Breaks R3 ("says what will be lost"); untested (AC15). | Must fix | Open |
+| F1 | Delete on a switched-off habit deletes its kept checkmarks this month, but the dialog only says "It's removed from your library." Breaks R3 ("says what will be lost"); untested (AC15). | Must fix | Fixed: delete archives, nothing is removed (R3, AC12, AC15) |
 | F2 | Migration is one-way with no copy of the v1 file (Q2).                                       | Should fix before release | Open |
 | F3 | A habit created during a visit is listed under "Library" while switched on (Q1). The test checks the switch, not the section. | Should fix | Open |
 | F4 | The section snapshot is retaken on rotation, so rows re-sort, and it is empty when the app is restored onto the Habits screen while loading, so rows jump for that visit (R16 as now worded). | Minor | Open |
@@ -184,15 +186,17 @@ tests pass on three clean runs; the debug APK builds.
 - **Library and month selection share one screen.** A switch per habit, not a separate picker,
   so linking several habits is several taps on one screen.
 - **Unlinking is soft.** Checkmarks are stored per date and habit id and are never deleted on
-  unlink, so re-linking brings them back (R5). Only Delete removes data.
+  unlink, so re-linking brings them back (R5). Deleting doesn't remove them either ("Delete archives").
 - **Create links by default** (R12). People usually create a habit to start it now.
 - **Month stays the home screen.** It is used daily; Habits is visited occasionally, so it gets a
   top-bar icon rather than a bottom navigation bar.
 - **Data format moves to `"version": 2`**: a habit library plus per-month lists of linked habit
   ids. v1 files are migrated on load (see Edge cases).
-- **Deleting keeps history (option A).** A deleted habit stays in the data as a tombstone
-  (`"deleted": true`): it leaves the library and the current month, with this month's checkmarks,
-  and past months still show its name and checkmarks. Its name can be used again by a new habit.
+- **Delete archives.** A deleted habit stays in the data with `"archived": true`: it leaves the
+  library and the current month, and all its checkmarks stay, this month's included. Past months
+  still show its name and checkmarks. Its name can be used again by a new, empty habit. Archived
+  habits can't be viewed or restored yet, which is why Delete is still confirmed. (Replaces the
+  earlier "option A", which also removed this month's checkmarks; review F1.)
 - **Starter habits** are the canvas's seven (Drink water, Read, Walk 30 min, Meditate, Sleep by 11,
   No sugar, Stretch), English only. A chip links the library habit with that name if there is one,
   so it never creates a duplicate; tapping a selected chip unlinks it (soft, as R5).
@@ -203,7 +207,7 @@ tests pass on three clean runs; the debug APK builds.
 - **Row subtitle for a tracked habit is "N of D days"**, D being the days so far this month. The
   canvas's "Added Dec 10 · 2 days" would need the date each link was made, which isn't stored.
 - **Migration of same-name habits.** v1 gave a re-added name a new id, so two ids can share a name.
-  The one tracked most recently stays in the library; the others become deleted habits (history only).
+  The one tracked most recently stays in the library; the others become archived habits (history only).
 - **Not built from the canvas notes:** long-press on a grid column header to unlink (not a
   requirement; unlinking is on the Habits screen), and the Inter font (the system font is used).
 - **Theme** uses the canvas palette instead of the phone's wallpaper colours, with a matching dark
