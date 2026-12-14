@@ -191,8 +191,8 @@ tests pass on three clean runs; the debug APK builds.
 | F2 | Migration is one-way with no copy of the v1 file (Q2).                                       | Should fix before release | Fixed: `habits.v1.json` backup (R19, AC16) |
 | F3 | A habit created during a visit is listed under "Library" while switched on (Q1). The test checks the switch, not the section. | Should fix | Fixed: one list in creation order (R15, R16, AC13) |
 | F4 | The section snapshot is retaken on rotation, so rows re-sort, and it is empty when the app is restored onto the Habits screen while loading, so rows jump for that visit (R16 as now worded). | Minor | Fixed: no snapshot; order comes from the data (R16) |
-| F5 | The Habits screen's load-error state has no Retry button (the Month screen has one).          | Minor | Open |
-| F6 | If the device clock moved back across a month boundary, deleting a habit doesn't remove it from the later month's links. After the clock is fixed, that month shows a deleted column the Habits screen can't switch off. | Minor (rare) | Open |
+| F5 | The Habits screen's load-error state has no Retry button (the Month screen has one).          | Minor | Deferred (TL) |
+| F6 | If the device clock moved back across a month boundary, a deleted (now archived) habit stays in the later month's links. After the clock is fixed, that month shows its column, which the Habits screen can't switch off (and which can't be ticked, since archived habits can't be). | Minor (rare) | Deferred (TL) |
 
 ## Decisions
 - **New months inherit the previous month's links** (R9). This keeps the original goal of no
