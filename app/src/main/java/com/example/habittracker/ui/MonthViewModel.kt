@@ -18,9 +18,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
-/** The starter habits offered on an empty current month (002 R13). */
-val STARTER_HABITS = listOf("Drink water", "Read", "Walk 30 min", "Meditate", "Sleep by 11", "No sugar", "Stretch")
-
 data class DayRow(
     val date: LocalDate,
     val isToday: Boolean,
@@ -32,7 +29,8 @@ data class DayRow(
     val isEditable: Boolean get() = isToday
 }
 
-data class StarterChip(val name: String, val selected: Boolean)
+/** A chip on the setup view: a habit the user added there; [selected] = linked this month (002 R13). */
+data class SetupChip(val id: String, val name: String, val selected: Boolean)
 
 sealed interface MonthUiState {
     data object Loading : MonthUiState
@@ -50,7 +48,8 @@ sealed interface MonthUiState {
         val library: List<Habit>,
         /** Ids linked to the current month (the month new habits go into). */
         val linkedNow: Set<String>,
-        val starters: List<StarterChip>,
+        /** The setup view's chips, in the order added (002 R13). Empty on a fresh install. */
+        val setupChips: List<SetupChip>,
         val saveFailed: Boolean,
     ) : MonthUiState {
         /** Ticks of today, only while showing the current month (the Today card, 002 R14). */
@@ -69,16 +68,23 @@ class MonthViewModel(
     /** null = "follow the current month" (so a month rollover moves the user along). */
     private val selectedMonth = MutableStateFlow<YearMonth?>(null)
 
+    /**
+     * Habits added from the Month screen's sheet ("Create your own", or "Track <name> instead"),
+     * in the order added. They stay on the setup view as chips even when switched off (002 R13).
+     */
+    private val addedInSetup = MutableStateFlow<List<String>>(emptyList())
+
     val uiState: StateFlow<MonthUiState> = combine(
         repository.state,
         repository.saveFailed,
         selectedMonth,
+        addedInSetup,
         todayFlow(clock, clockPollMillis),
-    ) { repoState, saveFailed, selected, today ->
+    ) { repoState, saveFailed, selected, added, today ->
         when (repoState) {
             RepositoryState.Loading -> MonthUiState.Loading
             RepositoryState.LoadFailed -> MonthUiState.LoadFailed
-            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, selected, today)
+            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, selected, added, today)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MonthUiState.Loading)
 
@@ -101,27 +107,29 @@ class MonthViewModel(
         repository.apply { HabitRules.setCompleted(it, today, date, habitId, completed) }
     }
 
-    /** A starter chip: links (creating if needed) when off, unlinks when on. */
-    fun toggleStarter(name: String): HabitError? {
+    /** A setup chip: links the habit when off, unlinks it when on (soft, 002 R5). */
+    fun toggleSetupChip(id: String): HabitError? {
         val today = today()
         val month = YearMonth.from(today)
         return repository.apply { data ->
-            val linked = data.habitsFor(month).firstOrNull { it.name.equals(name, ignoreCase = true) }
-            if (linked != null) HabitRules.unlink(data, today, month, linked.id)
-            else HabitRules.quickStart(data, today, idGenerator(), name)
+            if (data.isLinked(month, id)) HabitRules.unlink(data, today, month, id)
+            else HabitRules.link(data, today, month, id)
         }
     }
 
     /** The New habit sheet ("Create your own"). Returns null on success, or why it was rejected. */
     fun createHabit(name: String, link: Boolean): HabitError? {
         val today = today()
-        return repository.apply { HabitRules.createHabit(it, today, idGenerator(), name, link) }
+        val id = idGenerator()
+        return repository.apply { HabitRules.createHabit(it, today, id, name, link) }
+            .also { if (it == null) addedInSetup.value = (addedInSetup.value - id) + id }
     }
 
     /** The sheet's "Track <name> in <month> instead" action (002 AC4). */
     fun trackExisting(id: String): HabitError? {
         val today = today()
         return repository.apply { HabitRules.link(it, today, YearMonth.from(today), id) }
+            .also { if (it == null) addedInSetup.value = (addedInSetup.value - id) + id }
     }
 
     fun retryLoad() = repository.reload()
@@ -130,6 +138,7 @@ class MonthViewModel(
         data: TrackerData,
         saveFailed: Boolean,
         selected: YearMonth?,
+        addedInSetup: List<String>,
         today: LocalDate,
     ): MonthUiState.Ready {
         val currentMonth = YearMonth.from(today)
@@ -145,7 +154,12 @@ class MonthViewModel(
                 completed = byDate[date].orEmpty().toSet(),
             )
         }
-        val currentNames = data.habitsFor(currentMonth).map { it.name.lowercase() }.toSet()
+        val linkedNow = data.linkedIds(currentMonth).toSet()
+        // Habits added during setup (kept when switched off), then any other habit linked now,
+        // e.g. from the Habits screen.
+        val setupChips = (addedInSetup + data.linkedIds(currentMonth)).distinct()
+            .mapNotNull { data.libraryHabit(it) }
+            .map { SetupChip(it.id, it.name, it.id in linkedNow) }
         return MonthUiState.Ready(
             month = month,
             today = today,
@@ -154,8 +168,8 @@ class MonthViewModel(
             isCurrentMonth = month == currentMonth,
             canGoToNextMonth = month < currentMonth,
             library = data.library,
-            linkedNow = data.linkedIds(currentMonth).toSet(),
-            starters = STARTER_HABITS.map { StarterChip(it, it.lowercase() in currentNames) },
+            linkedNow = linkedNow,
+            setupChips = setupChips,
             saveFailed = saveFailed,
         )
     }

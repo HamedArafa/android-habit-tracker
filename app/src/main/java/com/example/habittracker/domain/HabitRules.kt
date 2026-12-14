@@ -52,16 +52,6 @@ object HabitRules {
         return if (link) linkIn(created, YearMonth.from(today), id) else Outcome.Ok(created)
     }
 
-    /**
-     * One-tap starter chip (002 R13): links the library habit with this name if there is one,
-     * otherwise creates it and links it. Never creates a duplicate.
-     */
-    fun quickStart(data: TrackerData, today: LocalDate, id: String, name: String): Outcome {
-        val existing = findByName(data, name.trim())
-        return if (existing != null) link(data, today, YearMonth.from(today), existing.id)
-        else createHabit(data, today, id, name, link = true)
-    }
-
     /** Renames a habit everywhere, past months included (002 R10). */
     fun renameHabit(data: TrackerData, id: String, name: String): Outcome {
         if (data.libraryHabit(id) == null) return Outcome.Failed(HabitError.UnknownHabit)
@@ -119,8 +109,6 @@ object HabitRules {
                 ?.let { NameProblem(HabitError.DuplicateName, existing = it) }
         }
     }
-
-    private fun findByName(data: TrackerData, clean: String): Habit? = findByName(data.library, clean)
 
     private fun findByName(library: List<Habit>, clean: String): Habit? =
         library.firstOrNull { !it.archived && it.name.equals(clean, ignoreCase = true) }

@@ -53,9 +53,12 @@ all their habits, where they choose which ones they track this month.
   (see Decisions, "Not built from the canvas notes").
 - R13: **Setup view (first launch).** Whenever the current month has no linked habits (a fresh
   install, or a month where every habit was unlinked), the Month screen shows a setup view instead
-  of the grid: starter habits as one-tap chips (each one links the library habit with that name,
-  or creates and links it) plus "Create your own". No separate tutorial. The view stays until
-  "Start tracking", which needs at least one linked habit.
+  of the grid, with "Create your own". **The app ships no pre-installed or suggested habits**: a
+  fresh install starts with an empty library and an empty list. Each habit added from the setup
+  view (created, or tracked through "Track <name> instead") appears in its list as a chip, in the
+  order added; tapping a chip switches it off or on for this month (soft, as R5), and a chip
+  switched off stays in the list. No separate tutorial. The view stays until "Start tracking",
+  which needs at least one linked habit.
 - R14: **Today card.** On the current month, a card above the grid shows today's linked habits as
   large tap targets with an "N of M done" count. The grid below shows the whole month.
 - R15: **One list, one switch.** The Habits screen lists every library habit once, in a single
@@ -127,13 +130,23 @@ Tests go in `app/src/test/java/com/example/habittracker/`; test names are given 
   loads and saves don't change the backup, a v2 file makes no backup, an existing backup is never
   overwritten, and a failed copy fails the load with the v1 file unchanged. — `FileHabitStoreTest`:
   *002 AC16…* (two tests) and the four tests after them.
-- AC14 (R13, R14, R15, R18): Manual check on a device: first launch with starter chips, the Today
+- AC17 (R13): Given a fresh install, when the app opens, then the library is empty and the setup
+  view lists no habits. — `MonthViewModelTest`: *002 AC17…*
+- AC18 (R13): Given the setup view, when "Read" is created with "Track in December" on and "Walk"
+  with it off, then the list shows Read (on) then Walk (off); tapping Read switches it off and it
+  stays listed, tapping it again switches the same habit back on. A habit tracked through "Track
+  Meditate instead" is listed too, but other library habits aren't. — `MonthViewModelTest`:
+  *002 AC18…* (two tests)
+- AC14 (R13, R14, R15, R18): Manual check on a device: first launch with no habits, the Today
   card, the Habits screen in an Arabic-locale phone. Checked on an emulator (English, light theme,
   v1 data migrated): the Today card, the grid, the Habits screen, unlink + Undo, the New habit
   sheet's inline duplicate message. **Not yet verified: first launch with an empty library, the
   Arabic locale, the dark theme.**
 
 ## Edge cases
+- Setup view, a habit added then switched off: it stays in the list while the app runs. If the
+  system kills the app, it is no longer listed after restart (it is still in the library, and
+  "Choose from your habits" reaches it).
 - Midnight while the Habits screen is open: row subtitles ("12 of 13 days") and the Today card
   move to the new day.
 - Month rollover while the Habits screen is open: the header and switches move to the new month
@@ -217,10 +230,11 @@ tests pass on three clean runs; the debug APK builds.
   still show its name and checkmarks. Its name can be used again by a new, empty habit. Archived
   habits can't be viewed or restored yet, which is why Delete is still confirmed. (Replaces the
   earlier "option A", which also removed this month's checkmarks; review F1.)
-- **Starter habits** are the canvas's seven (Drink water, Read, Walk 30 min, Meditate, Sleep by 11,
-  No sugar, Stretch), English only. A chip links the library habit with that name if there is one,
-  so it never creates a duplicate; tapping a selected chip unlinks it (soft, as R5).
-- **First launch stays up until "Start tracking"**, so the user can pick several chips. When the
+- **No pre-installed habits** (changed after the review). The canvas's seven starter chips
+  (Drink water, Read, …) were removed: the app starts from a clean slate, and the setup view lists
+  only the habits the user adds there. This replaces the earlier decision to ship the canvas's
+  starters in English.
+- **First launch stays up until "Start tracking"**, so the user can add several habits. When the
   library already holds habits not linked this month, it also offers "Choose from your habits".
 - **Undo restores the column position.** Unlinking remembers the habit's column; Undo puts it back
   there. Switching a habit on in any other way makes it the last column.

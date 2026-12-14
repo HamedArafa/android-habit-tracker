@@ -25,8 +25,8 @@
 
     <!-- First launch / empty current month (002 R13) -->
     <string name="setup_title">What do you want to keep up this month?</string>
-    <string name="setup_body">Pick a few to start. Next month carries them over automatically, with fresh boxes.</string>
-    <string name="setup_quick_start">Quick start</string>
+    <string name="setup_body">Add the habits you want to keep. Next month carries them over automatically, with fresh boxes.</string>
+    <string name="setup_your_habits">Your habits</string>
     <string name="setup_create_own">Create your own</string>
     <string name="setup_choose_existing">Choose from your habits</string>
     <string name="setup_start">Start tracking</string>
@@ -34,7 +34,7 @@
         <item quantity="one">%1$d habit added to %2$s · change them anytime in Habits</item>
         <item quantity="other">%1$d habits added to %2$s · change them anytime in Habits</item>
     </plurals>
-    <string name="setup_none_added">Tap a habit to add it to %1$s</string>
+    <string name="setup_none_added">Add a habit to start tracking in %1$s</string>
 
     <!-- Habits screen (002 R15–R17) -->
     <string name="habits_title">Habits</string>

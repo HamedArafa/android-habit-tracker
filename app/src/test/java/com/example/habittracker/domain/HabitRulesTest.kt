@@ -152,24 +152,15 @@ class HabitRulesTest {
         assertEquals("حزب القران", after.habitsFor(dec).single().name)
     }
 
-    // ---- quick start chips (002 R13, AC4) ----------------------------------------------------
-
-    @Test fun `quick start creates and links a new habit`() {
-        val after = ok(HabitRules.quickStart(TrackerData(), today, "w", "Drink water"))
-        assertEquals(listOf(Habit("w", "Drink water")), after.habitsFor(dec))
-    }
+    // ---- track instead (002 AC4) --------------------------------------------------------------
 
     @Test fun `002 AC4 - an existing habit is linked instead of creating a duplicate`() {
         val data = TrackerData(habits = listOf(meditate))
-        // The sheet's offered action links the existing habit...
+        // The sheet's offered action links the existing habit.
         assertEquals(meditate, HabitRules.nameProblem(data, "meditate ", ignoreId = null)?.existing)
         val linked = ok(HabitRules.link(data, today, dec, "med"))
         assertEquals(listOf(meditate), linked.habitsFor(dec))
         assertEquals(listOf(meditate), linked.library)
-        // ...and so does a starter chip with the same name.
-        val chip = ok(HabitRules.quickStart(data, today, "new-id", "MEDITATE"))
-        assertEquals(listOf(meditate), chip.library)
-        assertEquals(listOf(meditate), chip.habitsFor(dec))
     }
 
     // ---- linking and unlinking (002 R4, R5, R7, R11) -----------------------------------------

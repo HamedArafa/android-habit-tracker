@@ -184,26 +184,40 @@ class MonthViewModelTest {
 
     // ---- first launch (002 R13) --------------------------------------------------------------
 
-    @Test fun `002 R13 - starter chips create and link, and a second tap unlinks`() = runTest {
+    private fun MonthViewModel.chips() = ready().setupChips.map { it.name to it.selected }
+
+    @Test fun `002 AC17 - a fresh install starts with no habits and no suggestions`() = runTest {
         val vm = vm(TrackerData(), MutableClock(dec7))
         runCurrent()
         assertTrue(vm.ready().habits.isEmpty())
-        assertTrue(vm.ready().starters.none { it.selected })
+        assertTrue(vm.ready().library.isEmpty())
+        assertTrue(vm.ready().setupChips.isEmpty())
+    }
 
-        assertNull(vm.toggleStarter("Drink water"))
-        assertNull(vm.toggleStarter("Read"))
+    @Test fun `002 AC18 - habits added during setup appear in its list, and a tap toggles them`() = runTest {
+        val vm = vm(TrackerData(), MutableClock(dec7))
         runCurrent()
-        assertEquals(listOf("Drink water", "Read"), vm.ready().habits.map { it.name })
-        assertEquals(setOf("Drink water", "Read"), vm.ready().starters.filter { it.selected }.map { it.name }.toSet())
+        assertNull(vm.createHabit("Read", link = true))
+        assertNull(vm.createHabit("Walk", link = false))
+        runCurrent()
+        assertEquals(listOf("Read" to true, "Walk" to false), vm.chips())
+        assertEquals(listOf("Read"), vm.ready().habits.map { it.name })
 
-        assertNull(vm.toggleStarter("Read"))
+        // Switching a chip off keeps it in the list; switching it on again reuses the same habit.
+        val read = vm.ready().setupChips.first().id
+        assertNull(vm.toggleSetupChip(read)); runCurrent()
+        assertEquals(listOf("Read" to false, "Walk" to false), vm.chips())
+        assertNull(vm.toggleSetupChip(read)); runCurrent()
+        assertEquals(listOf("Read" to true, "Walk" to false), vm.chips())
+        assertEquals(2, vm.ready().library.size)
+    }
+
+    @Test fun `002 AC18 - a habit tracked instead from the setup sheet appears in its list`() = runTest {
+        val vm = vm(TrackerData(habits = listOf(Habit("med", "Meditate"), Habit("run", "Run"))), MutableClock(dec7))
         runCurrent()
-        assertEquals(listOf("Drink water"), vm.ready().habits.map { it.name })
-        // Unlinked, not deleted: tapping again links the same habit, no duplicate.
-        assertEquals(2, vm.ready().library.size)
-        vm.toggleStarter("Read"); runCurrent()
-        assertEquals(2, vm.ready().library.size)
-        assertEquals(listOf("Drink water", "Read"), vm.ready().habits.map { it.name })
+        assertTrue(vm.ready().setupChips.isEmpty()) // library habits aren't listed until added
+        assertNull(vm.trackExisting("med")); runCurrent()
+        assertEquals(listOf("Meditate" to true), vm.chips())
     }
 
     @Test fun `002 AC1 AC2 - create your own respects the track switch`() = runTest {
@@ -231,6 +245,6 @@ class MonthViewModelTest {
     @Test fun `editing while data is still loading is rejected`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
         assertEquals(HabitError.NotReady, vm.createHabit("Run", link = true))
-        assertEquals(HabitError.NotReady, vm.toggleStarter("Read"))
+        assertEquals(HabitError.NotReady, vm.toggleSetupChip("read"))
     }
 }

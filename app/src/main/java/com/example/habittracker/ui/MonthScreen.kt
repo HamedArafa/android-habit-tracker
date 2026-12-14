@@ -98,7 +98,7 @@ fun MonthScreen(viewModel: MonthViewModel, onOpenHabits: () -> Unit) {
         onOpenHabits = onOpenHabits,
         onToggle = viewModel::setCompleted,
         onRetry = viewModel::retryLoad,
-        onToggleStarter = { viewModel.toggleStarter(it) },
+        onToggleChip = { viewModel.toggleSetupChip(it) },
         onCreate = viewModel::createHabit,
         onTrackExisting = viewModel::trackExisting,
     )
@@ -112,7 +112,7 @@ fun MonthScreenContent(
     onOpenHabits: () -> Unit,
     onToggle: (LocalDate, String, Boolean) -> Unit,
     onRetry: () -> Unit,
-    onToggleStarter: (String) -> Unit,
+    onToggleChip: (String) -> Unit,
     onCreate: (String, Boolean) -> HabitError?,
     onTrackExisting: (String) -> HabitError?,
 ) {
@@ -147,7 +147,7 @@ fun MonthScreenContent(
                     when {
                         state.isCurrentMonth && (inSetup || state.habits.isEmpty()) -> SetupContent(
                             state = state,
-                            onToggleStarter = onToggleStarter,
+                            onToggleChip = onToggleChip,
                             onCreateOwn = { showNewHabit = true },
                             onOpenHabits = onOpenHabits,
                             onStart = { inSetup = false },
@@ -241,7 +241,7 @@ internal fun CenteredMessage(text: String, action: @Composable () -> Unit) {
 @Composable
 private fun SetupContent(
     state: MonthUiState.Ready,
-    onToggleStarter: (String) -> Unit,
+    onToggleChip: (String) -> Unit,
     onCreateOwn: () -> Unit,
     onOpenHabits: () -> Unit,
     onStart: () -> Unit,
@@ -267,10 +267,13 @@ private fun SetupContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionLabel(stringResource(R.string.setup_quick_start), Modifier)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.starters.forEach { chip -> StarterChipButton(chip, onClick = { onToggleStarter(chip.name) }) }
+            // No pre-installed habits: the list holds only what the user adds (002 R13).
+            if (state.setupChips.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionLabel(stringResource(R.string.setup_your_habits), Modifier)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.setupChips.forEach { chip -> SetupChipButton(chip, onClick = { onToggleChip(chip.id) }) }
+                    }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -322,7 +325,7 @@ private fun DecorativeWeek() {
 }
 
 @Composable
-private fun StarterChipButton(chip: StarterChip, onClick: () -> Unit) {
+private fun SetupChipButton(chip: SetupChip, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(20.dp),
