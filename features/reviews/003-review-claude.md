@@ -9,17 +9,18 @@ canvas notes (screens 1, 4, 5 and 8 were not opened)
 
 **Verdict:** buildable, with no data format change. Settle N1–N3 before building.
 
-The proposals are the reviewer's suggestions. None has been agreed with the PM or designer yet.
+The notes below describe the spec as it was when reviewed. Update, 2026-12-15: the spec and the code now
+cover N1 to N6 as proposed. Of N7, only the file name is still open.
 
 | #   | Note                                                       | About         | Priority      | Status |
 |-----|------------------------------------------------------------|---------------|---------------|--------|
-| N1  | "Never tracked" shown for a habit that has checkmarks      | R5, R9, R19   | Settle first  | Open   |
-| N2  | "+" and "−" can put another habit under the finger         | R8, R9        | Settle first  | Open   |
-| N3  | A mistaken tick can become permanent                       | R19           | Settle first  | Open   |
-| N4  | Back can land on the wrong month                           | R2, R12       | Small gap     | Open   |
-| N5  | Name rules for duplicates from older data are incomplete   | R3, R6, R17   | Small gap     | Open   |
-| N6  | The v1 upgrade note is incorrect                           | Edge cases    | Text fix      | Open   |
-| N7  | Status, file name and release checks                       | Process       | Before build  | Open   |
+| N1  | "Never tracked" shown for a habit that has checkmarks      | R5, R9, R19   | Settle first  | Done   |
+| N2  | "+" and "−" can put another habit under the finger         | R8, R9        | Settle first  | Done   |
+| N3  | A mistaken tick can become permanent                       | R19           | Settle first  | Done   |
+| N4  | Back can land on the wrong month                           | R2, R12       | Small gap     | Done   |
+| N5  | Name rules for duplicates from older data are incomplete   | R3, R6, R17   | Small gap     | Done   |
+| N6  | The v1 upgrade note is incorrect                           | Edge cases    | Text fix      | Done   |
+| N7  | Status, file name and release checks                       | Process       | Before build  | Partly |
 
 ## N1: "Never tracked" shown for a habit that has checkmarks
 Read is started in December, ticked 10 times, then removed. R5 counts a month as tracked only if it
