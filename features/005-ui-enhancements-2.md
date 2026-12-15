@@ -1,6 +1,6 @@
 # 005 — UI enhancements 2
 
-Status: in progress (branch `feat/004-ui-enhancements`)
+Status: done (31ad5c4)
 Release: v1.2
 Changes: 003 R4 (a new habit is tracked in the current month by default), 003 R11 (no snackbar after
 creating), 003 R12 (the card becomes a button), 003 R17 (restoring in the Create habit sheet can also
