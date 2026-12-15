@@ -20,6 +20,13 @@
     <string name="cell_description">%1$s, %2$s</string>
     <string name="cell_done">Done</string>
     <string name="cell_not_done">Not done</string>
+    <string name="last_days_editable">The last 3 days can be edited</string>
+    <string name="edit">Edit</string>
+    <string name="edit_month">Edit %1$s</string>
+    <string name="full_edit">Full edit</string>
+    <string name="full_edit_month">Full edit of %1$s</string>
+    <string name="editing_month">Editing %1$s</string>
+    <string name="done">Done</string>
     <string name="today_title">Today · %1$s</string>
     <string name="today_progress">%1$d of %2$d done</string>
 
@@ -41,7 +48,9 @@
     <string name="more_options">More options for %1$s</string>
     <string name="rename">Rename</string>
     <string name="archive">Archive</string>
-    <string name="archive_in_use">Remove it from %1$s first</string>
+    <string name="delete">Delete</string>
+    <string name="deleted_message">%1$s is deleted.</string>
+    <string name="remove_first">Remove it from %1$s first</string>
     <string name="archived_count">Archived (%1$d)</string>
     <string name="expanded">Expanded</string>
     <string name="collapsed">Collapsed</string>
@@ -64,6 +73,7 @@
     <string name="month_habits_title">%1$s habits</string>
     <string name="back_to_month">Back to month</string>
     <string name="month_habits_hint">Removing a habit keeps its checkmarks.</string>
+    <string name="past_month_habits_hint">This changes %1$s only. To remove a habit that has checkmarks, untick them first.</string>
     <string name="section_in_month">In %1$s</string>
     <string name="section_library">Library</string>
     <string name="section_month_empty">Nothing here yet. Add habits from your library below.</string>
@@ -73,6 +83,10 @@
     <string name="remove_habit_from">Remove %1$s from %2$s</string>
     <string name="create_in_habits">Create a new habit in Habits</string>
     <string name="status_tracking">%1$d of %2$d days</string>
+    <plurals name="status_ticked">
+        <item quantity="one">Has %1$d checkmark</item>
+        <item quantity="other">Has %1$d checkmarks</item>
+    </plurals>
     <plurals name="status_kept">
         <item quantity="one">%1$d checkmark kept</item>
         <item quantity="other">%1$d checkmarks kept</item>
@@ -87,6 +101,8 @@
     <string name="habit_name">Name</string>
     <string name="name_counter">%1$d/%2$d</string>
     <string name="create">Create</string>
+    <string name="close">Close</string>
+    <string name="next_habit">Next habit</string>
     <string name="error_duplicate_in_library">“%1$s” is already in your library.</string>
     <string name="error_duplicate_archived">“%1$s” is the name of an archived habit.</string>
     <string name="archived_match">You archived a habit called %1$s. Restore it with its history.</string>

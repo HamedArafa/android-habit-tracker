@@ -59,7 +59,7 @@ class MonthViewModelTest {
         assertEquals(dec7, days.single { it.isToday }.date)
         assertEquals(24, days.count { it.isFuture })
         assertEquals(6, days.count { !it.isToday && !it.isFuture })
-        assertEquals(listOf(dec7), days.filter { it.isEditable }.map { it.date })
+        assertEquals((5..7).map { dec.atDay(it) }, days.filter { it.isEditable }.map { it.date })
     }
 
     @Test fun `leap february has 29 days`() = runTest {
@@ -80,27 +80,27 @@ class MonthViewModelTest {
         assertEquals(emptySet<String>(), vm.ready().todayDone)
     }
 
-    @Test fun `toggling a past or future day is ignored`() = runTest {
+    @Test fun `toggling an older or future day is ignored`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
         runCurrent()
-        vm.setCompleted(dec7.minusDays(1), "quran", true)
+        vm.setCompleted(dec7.minusDays(3), "quran", true)
         vm.setCompleted(dec7.plusDays(1), "quran", true)
         runCurrent()
         assertTrue(vm.ready().days.all { it.completed.isEmpty() })
     }
 
-    @Test fun `midnight rollover moves the editable row without reopening the app`() = runTest {
+    @Test fun `midnight rollover moves the editable days without reopening the app`() = runTest {
         val clock = MutableClock(dec7, hour = 23)
         val vm = vm(decData, clock)
         runCurrent()
-        assertEquals(dec7, vm.ready().days.single { it.isEditable }.date)
+        assertEquals((5..7).map { dec.atDay(it) }, vm.ready().days.filter { it.isEditable }.map { it.date })
 
         clock.set(dec7.plusDays(1), hour = 0)
         advanceTimeBy(1_500)
-        assertEquals(dec7.plusDays(1), vm.ready().days.single { it.isEditable }.date)
+        assertEquals((6..8).map { dec.atDay(it) }, vm.ready().days.filter { it.isEditable }.map { it.date })
         assertEquals(dec7.plusDays(1), vm.ready().today)
-        // a stale tap on yesterday's row is rejected by the rules
-        vm.setCompleted(dec7, "quran", true)
+        // a late tap on the day that just became the fourth is rejected by the rules
+        vm.setCompleted(dec.atDay(5), "quran", true)
         runCurrent()
         assertTrue(vm.ready().days.all { it.completed.isEmpty() })
     }
@@ -221,6 +221,86 @@ class MonthViewModelTest {
         assertEquals(listOf(ddia), vm.ready().active)
         vm.setCompleted(dec7, "quran", true); runCurrent()
         assertEquals(emptySet<String>(), vm.ready().todayDone)
+        assertFalse(vm.ready().canTick(vm.ready().days[6], quran.copy(archived = true)))
+        vm.startEditing(); runCurrent() // 004 R13: every column can be ticked
+        assertTrue(vm.ready().canTick(vm.ready().days[6], quran.copy(archived = true)))
+        vm.setCompleted(dec7, "quran", true); runCurrent()
+        assertEquals(setOf("quran"), vm.ready().todayDone)
+    }
+
+    @Test fun `004 AC10 - editing the current month opens its days up to today`() = runTest {
+        val vm = vm(decData, MutableClock(dec7))
+        runCurrent()
+        assertFalse(vm.ready().isEditing)
+        vm.startEditing(); runCurrent()
+        assertTrue(vm.ready().isEditing)
+        assertEquals((1..7).map { dec.atDay(it) }, vm.ready().days.filter { it.isEditable }.map { it.date })
+        vm.setCompleted(dec.atDay(1), "quran", true)
+        vm.setCompleted(dec.atDay(8), "quran", true)
+        runCurrent()
+        assertEquals(listOf(dec.atDay(1)), vm.ready().days.filter { it.completed.isNotEmpty() }.map { it.date })
+        vm.stopEditing(); runCurrent()
+        assertFalse(vm.ready().isEditing)
+        vm.setCompleted(dec.atDay(1), "quran", false); runCurrent()
+        assertEquals(setOf("quran"), vm.ready().days[0].completed)
+    }
+
+    @Test fun `004 AC14 - opening another month ends editing`() = runTest {
+        val nov = YearMonth.of(2026, 11)
+        val vm = vm(decData, MutableClock(dec7))
+        runCurrent()
+        vm.previousMonth(); vm.startEditing(); runCurrent()
+        assertTrue(vm.ready().isEditing && vm.ready().month == nov)
+        vm.nextMonth(); runCurrent()
+        assertFalse(vm.ready().isEditing)
+        vm.previousMonth(); runCurrent()
+        assertEquals(nov, vm.ready().month)
+        assertFalse(vm.ready().isEditing)
+
+        // "Choose habits for December" on Habits also opens another month.
+        vm.startEditing(); vm.showCurrentMonth(); runCurrent()
+        assertEquals(dec, vm.ready().month)
+        assertNull(vm.editing.value)
+    }
+
+    @Test fun `trying to go past the current month doesn't end editing`() = runTest {
+        val vm = vm(decData, MutableClock(dec7))
+        runCurrent()
+        vm.startEditing(); vm.nextMonth(); vm.showCurrentMonth(); runCurrent()
+        assertTrue(vm.ready().isEditing)
+    }
+
+    @Test fun `a month being edited stays on screen when the next one starts`() = runTest {
+        val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
+        val vm = vm(decData, clock)
+        runCurrent()
+        vm.startEditing(); runCurrent()
+        clock.set(LocalDate.of(2027, 1, 1), hour = 0)
+        advanceTimeBy(1_500)
+        assertEquals(dec, vm.ready().month)
+        assertTrue(vm.ready().isEditing && !vm.ready().isCurrentMonth)
+        vm.stopEditing(); runCurrent()
+        assertEquals(dec, vm.ready().month) // Done doesn't jump either
+        vm.nextMonth(); runCurrent()
+        assertTrue(vm.ready().isCurrentMonth)
+    }
+
+    @Test fun `after Done the current month is followed again`() = runTest {
+        val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
+        val vm = vm(decData, clock)
+        runCurrent()
+        vm.startEditing(); vm.stopEditing()
+        clock.set(LocalDate.of(2027, 1, 1), hour = 0)
+        advanceTimeBy(1_500)
+        assertEquals(YearMonth.of(2027, 1), vm.ready().month)
+    }
+
+    @Test fun `004 AC9 - the last days of the month before are editable on the 1st`() = runTest {
+        val vm = vm(decData, MutableClock(LocalDate.of(2027, 1, 1)))
+        runCurrent()
+        vm.previousMonth(); runCurrent()
+        assertEquals(listOf(30, 31), vm.ready().days.filter { it.isEditable }.map { it.date.dayOfMonth })
+        assertFalse(vm.ready().isEditing)
     }
 
     @Test fun `ticking while data is still loading is ignored`() = runTest {

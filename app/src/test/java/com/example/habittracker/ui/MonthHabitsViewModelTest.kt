@@ -7,6 +7,7 @@ import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.TrackerData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -17,7 +18,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.LocalDate
@@ -52,8 +55,9 @@ class MonthHabitsViewModelTest {
         data: TrackerData = canvas,
         clock: MutableClock = MutableClock(dec13),
         store: MemoryStore = MemoryStore(data),
+        editing: MutableStateFlow<YearMonth?> = MutableStateFlow(null),
     ): MonthHabitsViewModel {
-        val vm = MonthHabitsViewModel(HabitRepository(store, backgroundScope), clock, clockPollMillis = 1_000)
+        val vm = MonthHabitsViewModel(HabitRepository(store, backgroundScope), editing, clock, clockPollMillis = 1_000)
         vm.uiState.launchIn(backgroundScope)
         runCurrent()
         return vm
@@ -114,7 +118,7 @@ class MonthHabitsViewModelTest {
         val unlinked = vm.unlink("read")!!
         clock.set(LocalDate.of(2027, 1, 1), hour = 0)
         advanceTimeBy(1_500)
-        assertEquals(HabitError.NotCurrentMonth, vm.undoUnlink(unlinked)); runCurrent()
+        assertEquals(HabitError.NotEditable, vm.undoUnlink(unlinked)); runCurrent()
         assertEquals(YearMonth.of(2027, 1), vm.ready().month)
         assertEquals(listOf("water", "walk") to listOf("read", "med", "stretch"), vm.sections())
         assertEquals(HabitStatus.LastTracked(dec), vm.status("read")) // 003 AC24
@@ -128,6 +132,70 @@ class MonthHabitsViewModelTest {
         assertEquals(YearMonth.of(2027, 1), vm.ready().month)
         assertEquals(start, vm.sections())
         assertEquals(HabitStatus.Tracking(0, 1), vm.status("water"))
+    }
+
+    private val nov = YearMonth.of(2026, 11)
+
+    /** The design canvas's November: Water and archived Yoga ticked, Walk not, December has Read. */
+    private val november = TrackerData(
+        habits = listOf(water, read, walk, meditate, Habit("yoga", "Yoga", archived = true), stretch),
+        links = mapOf(oct to listOf("med"), nov to listOf("water", "walk"), dec to listOf("water", "read")),
+        completions = setOf(Completion(nov.atDay(1), "water"), Completion(nov.atDay(2), "water"), Completion(nov.atDay(2), "yoga")),
+    )
+
+    @Test fun `004 R6 R12 - a past month being edited shows its own habits, archived ones included`() = runTest {
+        val vm = opened(november, editing = MutableStateFlow(nov))
+        assertEquals(nov, vm.ready().month)
+        assertTrue(vm.ready().isPast)
+        assertEquals(listOf("water", "walk", "yoga") to listOf("read", "med", "stretch"), vm.sections())
+        assertEquals(HabitStatus.Ticked(2), vm.status("water"))
+        assertEquals(HabitStatus.Tracking(0, 30), vm.status("walk"))
+        assertEquals(HabitStatus.Ticked(1), vm.status("yoga"))
+        assertEquals(HabitStatus.LastTracked(dec), vm.status("read")) // not "Never tracked"
+        assertEquals(HabitStatus.LastTracked(oct), vm.status("med"))
+        assertEquals(HabitStatus.NeverTracked, vm.status("stretch"))
+    }
+
+    @Test fun `004 AC11 AC15 - a past month's habits are added, removed and put back`() = runTest {
+        val store = MemoryStore(november)
+        val vm = opened(store = store, editing = MutableStateFlow(nov))
+        assertNull(vm.unlink("water")) // it has checkmarks
+        assertNull(vm.link("stretch"))
+        val unlinked = vm.unlink("walk")!!
+        assertEquals(Unlinked("walk", "Walk 30 min", nov, 0, position = 1), unlinked)
+        runCurrent()
+        assertEquals(listOf("water", "yoga", "stretch"), vm.sections().first)
+        assertNull(vm.undoUnlink(unlinked)); runCurrent()
+        assertEquals(listOf("water", "walk", "yoga", "stretch"), vm.sections().first)
+        assertEquals(listOf("water", "read"), store.data.linkedIds(dec))
+    }
+
+    @Test fun `004 AC13 - without editing the screen is about the current month`() = runTest {
+        val editing = MutableStateFlow<YearMonth?>(nov)
+        val vm = opened(november, editing = editing)
+        val unlinked = vm.unlink("walk")!!
+        editing.value = null
+        assertEquals(HabitError.NotEditable, vm.undoUnlink(unlinked)); runCurrent()
+        assertEquals(dec, vm.ready().month)
+        assertEquals(listOf("water", "read"), vm.sections().first)
+    }
+
+    @Test fun `the month being edited stays when the next month starts, as a past month`() = runTest {
+        val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
+        val vm = opened(clock = clock, editing = MutableStateFlow(dec))
+        assertFalse(vm.ready().isPast)
+        clock.set(LocalDate.of(2027, 1, 1), hour = 0)
+        advanceTimeBy(1_500)
+        assertEquals(dec, vm.ready().month)
+        assertTrue(vm.ready().isPast)
+        assertEquals(HabitStatus.Ticked(12), vm.status("water"))
+    }
+
+    @Test fun `a clock moved back before the month being edited shows the current month`() = runTest {
+        val vm = opened(clock = MutableClock(LocalDate.of(2026, 10, 5)), editing = MutableStateFlow(dec))
+        assertEquals(oct, vm.ready().month)
+        assertNull(vm.link("stretch")); runCurrent()
+        assertEquals(listOf("med", "stretch"), vm.sections().first)
     }
 
     @Test fun `midnight while open moves subtitles to the new day`() = runTest {

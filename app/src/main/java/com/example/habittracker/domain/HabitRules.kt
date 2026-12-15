@@ -3,7 +3,17 @@ package com.example.habittracker.domain
 import java.time.LocalDate
 import java.time.YearMonth
 
-enum class HabitError { BlankName, NameTooLong, DuplicateName, NotToday, NotCurrentMonth, UnknownHabit, InUse, NotReady }
+enum class HabitError {
+    BlankName, NameTooLong, DuplicateName, UnknownHabit, NotReady,
+    /** The day or the month can't be changed now (004 R4, R7). */
+    NotEditable,
+    /** In the current month, so it can't be archived or deleted (003 R14, 004 R9). */
+    InUse,
+    /** It has checkmarks, so it can't be deleted, or removed from that past month (004 R9, R12). */
+    HasCheckmarks,
+    /** It was never ticked, so it is deleted, not archived (004 R9). */
+    NeverTicked,
+}
 
 sealed interface Outcome {
     data class Ok(val data: TrackerData) : Outcome
@@ -13,21 +23,37 @@ sealed interface Outcome {
 /** Why a name can't be used, and the habit it clashes with, if any (it may be archived, 003 R3). */
 data class NameProblem(val error: HabitError, val existing: Habit? = null)
 
+/** A deleted habit and where it was, so Undo can put it back (004 R9). */
+data class DeletedHabit(val habit: Habit, val index: Int, val columns: Map<YearMonth, Int>)
+
 /**
  * All business rules as pure functions of (data, today, input) -> Outcome. No clock, no IO, no
  * randomness (ids are passed in), so every rule is trivially testable.
  *
  * Rules:
- *  - Only *today* can be checked/unchecked, and only for a library habit linked to today's month
- *    (001 R4–R5); an archived habit can't be ticked.
- *  - No rule removes a checkmark except unticking today: not unlinking, not archiving (002 R5, 003 R18).
- *  - Only a habit that isn't linked to the current month can be archived (003 R14).
- *  - Linking and unlinking apply to the *current* month only; past months are history (002 R11).
+ *  - The last three days can always be ticked and unticked, and every day up to today of the month
+ *    being edited; days still to come never can (004 R4, R7). Only a habit whose column the month shows
+ *    can be ticked.
+ *  - No rule removes a checkmark except unticking it: not unlinking, not archiving (002 R5, 003 R18).
+ *  - A habit that isn't linked to the current month can be archived if it was ever ticked, and deleted
+ *    if it never was (003 R14, 004 R9).
+ *  - Linking and unlinking apply to the current month, and to a past month while it is being edited. They
+ *    never change another month (004 R6, R11).
  *  - Names are trimmed, 1–40 characters and unique ignoring case, archived habits included (003 R3).
  *  - The first change to a month's links materialises that month's list from the inherited one.
+ *
+ * `editing` is the month being edited, if any (004 R5).
  */
 object HabitRules {
     const val MAX_NAME_LENGTH = 40
+
+    /** Today, yesterday and the day before (004 R4). */
+    private const val ALWAYS_EDITABLE_DAYS = 3L
+
+    /** Whether checkmarks on [date] can be changed (004 R4, R7). */
+    fun isEditable(today: LocalDate, date: LocalDate, editing: YearMonth?): Boolean =
+        !date.isAfter(today) &&
+            (date.isAfter(today.minusDays(ALWAYS_EDITABLE_DAYS)) || YearMonth.from(date) == editing)
 
     fun setCompleted(
         data: TrackerData,
@@ -35,14 +61,29 @@ object HabitRules {
         date: LocalDate,
         habitId: String,
         completed: Boolean,
+        editing: YearMonth? = null,
     ): Outcome {
-        if (date != today) return Outcome.Failed(HabitError.NotToday)
-        if (data.libraryHabit(habitId) == null) return Outcome.Failed(HabitError.UnknownHabit)
-        if (!data.isLinked(YearMonth.from(date), habitId)) return Outcome.Failed(HabitError.UnknownHabit)
+        if (!isEditable(today, date, editing)) return Outcome.Failed(HabitError.NotEditable)
+        val month = YearMonth.from(date)
+        val current = YearMonth.from(today)
+        val columns = data.columnsFor(month, current)
+        val habit = columns.firstOrNull { it.id == habitId } ?: return Outcome.Failed(HabitError.UnknownHabit)
+        if (!canTick(habit, month, current, editing)) return Outcome.Failed(HabitError.UnknownHabit)
         val completion = Completion(date, habitId)
-        val updated = if (completed) data.completions + completion else data.completions - completion
-        return Outcome.Ok(data.copy(completions = updated))
+        val updated = data.copy(
+            completions = if (completed) data.completions + completion else data.completions - completion,
+        )
+        // A column that only showed because of its checkmarks stays when the last one goes (004 R13).
+        val vanished = updated.columnsFor(month, current).none { it.id == habitId }
+        return Outcome.Ok(if (vanished) updated.withColumns(month, current, columns.map { it.id }) else updated)
     }
+
+    /**
+     * Whether [habit]'s column in [month] can be ticked, on the days that can be changed. Only an archived
+     * habit left in the current month by a clock change can't, unless that month is being edited (004 R13).
+     */
+    fun canTick(habit: Habit, month: YearMonth, current: YearMonth, editing: YearMonth?): Boolean =
+        !habit.archived || month < current || month == editing
 
     /** Adds a habit to the library. It isn't linked to any month (003 R3, R4). */
     fun createHabit(data: TrackerData, id: String, name: String): Outcome {
@@ -61,13 +102,53 @@ object HabitRules {
     }
 
     /**
-     * Archives a habit that isn't in use, i.e. not linked to the current month (003 R14). Only its
-     * state changes: no checkmark and no month's links are touched (003 R16, R18).
+     * Archives a habit that isn't in use, i.e. not linked to the current month (003 R14), and that has
+     * checkmarks (004 R9). Only its state changes: no checkmark and no month's links are touched (003 R16,
+     * R18).
      */
     fun archiveHabit(data: TrackerData, today: LocalDate, id: String): Outcome {
         val habit = data.libraryHabit(id) ?: return Outcome.Failed(HabitError.UnknownHabit)
         if (data.isLinked(YearMonth.from(today), id)) return Outcome.Failed(HabitError.InUse)
+        if (!data.isUsed(id)) return Outcome.Failed(HabitError.NeverTicked)
         return Outcome.Ok(data.withHabit(habit.copy(archived = true)))
+    }
+
+    /**
+     * Deletes a habit that was never ticked and isn't in the current month (004 R9). Its empty columns in
+     * other months go too. [locate] it first to be able to undo this.
+     */
+    fun deleteHabit(data: TrackerData, today: LocalDate, id: String): Outcome {
+        if (data.libraryHabit(id) == null) return Outcome.Failed(HabitError.UnknownHabit)
+        if (data.isUsed(id)) return Outcome.Failed(HabitError.HasCheckmarks)
+        if (data.isLinked(YearMonth.from(today), id)) return Outcome.Failed(HabitError.InUse)
+        return Outcome.Ok(
+            data.copy(habits = data.habits.filterNot { it.id == id }, links = data.links.mapValues { (_, ids) -> ids - id }),
+        )
+    }
+
+    /** Where habit [id] is in the library and in every month that lists it. */
+    fun locate(data: TrackerData, id: String): DeletedHabit? {
+        val habit = data.habit(id) ?: return null
+        return DeletedHabit(
+            habit = habit,
+            index = data.habits.indexOf(habit),
+            columns = data.links.mapValues { (_, ids) -> ids.indexOf(id) }.filterValues { it >= 0 },
+        )
+    }
+
+    /** Puts a deleted habit back in its old places, unless its name has been taken since (004 R9). */
+    fun undoDelete(data: TrackerData, deleted: DeletedHabit): Outcome {
+        val habit = deleted.habit
+        if (data.habit(habit.id) != null) return Outcome.Failed(HabitError.DuplicateName)
+        nameProblem(data.habits, habit.name)?.let { return Outcome.Failed(it.error) }
+        return Outcome.Ok(
+            data.copy(
+                habits = data.habits.insert(deleted.index, habit),
+                links = data.links.mapValues { (month, ids) ->
+                    deleted.columns[month]?.let { ids.insert(it, habit.id) } ?: ids
+                },
+            ),
+        )
     }
 
     /**
@@ -85,21 +166,41 @@ object HabitRules {
     }
 
     /**
-     * Links a library habit to [month], which must be the current month (002 R4, R11). It becomes the
-     * last column, or goes back to [position] when undoing an unlink.
+     * Links a library habit to [month], as its last column (002 R4). [month] is the current month, or a
+     * past one while it is being edited (004 R6).
      */
-    fun link(data: TrackerData, today: LocalDate, month: YearMonth, id: String, position: Int? = null): Outcome {
-        if (month != YearMonth.from(today)) return Outcome.Failed(HabitError.NotCurrentMonth)
+    fun link(data: TrackerData, today: LocalDate, month: YearMonth, id: String, editing: YearMonth? = null): Outcome {
         if (data.libraryHabit(id) == null) return Outcome.Failed(HabitError.UnknownHabit)
-        return linkIn(data, month, id, position)
+        return insertColumn(data, today, month, id, position = Int.MAX_VALUE, editing)
     }
 
-    /** Unlinks a habit from [month], which must be the current month. Checkmarks are kept (002 R5). */
-    fun unlink(data: TrackerData, today: LocalDate, month: YearMonth, id: String): Outcome {
-        if (month != YearMonth.from(today)) return Outcome.Failed(HabitError.NotCurrentMonth)
-        if (data.libraryHabit(id) == null) return Outcome.Failed(HabitError.UnknownHabit)
-        if (!data.isLinked(month, id)) return Outcome.Ok(data)
-        return Outcome.Ok(data.withLinks(month, data.linkedIds(month) - id))
+    /**
+     * Removes a habit from [month]. In the current month its checkmarks are kept (002 R5). In a past month
+     * being edited, a habit with checkmarks in it can't be removed (004 R12).
+     */
+    fun unlink(data: TrackerData, today: LocalDate, month: YearMonth, id: String, editing: YearMonth? = null): Outcome {
+        val current = YearMonth.from(today)
+        if (!canChangeHabits(month, current, editing)) return Outcome.Failed(HabitError.NotEditable)
+        // An archived habit can still be a column of a past month, and can be taken out of it (004 R13).
+        val known = if (month < current) data.habit(id) else data.libraryHabit(id)
+        if (known == null) return Outcome.Failed(HabitError.UnknownHabit)
+        if (month < current && data.checkmarks(id, month) > 0) return Outcome.Failed(HabitError.HasCheckmarks)
+        val columns = data.columnsFor(month, current).map { it.id }
+        return Outcome.Ok(if (id in columns) data.withColumns(month, current, columns - id) else data)
+    }
+
+    /** Undo of [unlink]: back to [position]. In a past month the habit may be archived (004 R12, R13). */
+    fun undoUnlink(
+        data: TrackerData,
+        today: LocalDate,
+        month: YearMonth,
+        id: String,
+        position: Int,
+        editing: YearMonth? = null,
+    ): Outcome {
+        val known = if (month < YearMonth.from(today)) data.habit(id) else data.libraryHabit(id)
+        if (known == null) return Outcome.Failed(HabitError.UnknownHabit)
+        return insertColumn(data, today, month, id, position, editing)
     }
 
     /**
@@ -118,16 +219,36 @@ object HabitRules {
             ?.let { NameProblem(HabitError.DuplicateName, existing = it) }
     }
 
-    private fun linkIn(data: TrackerData, month: YearMonth, id: String, position: Int? = null): Outcome {
-        if (data.isLinked(month, id)) return Outcome.Ok(data)
-        val ids = data.linkedIds(month).toMutableList()
-        ids.add((position ?: ids.size).coerceIn(0, ids.size), id)
-        return Outcome.Ok(data.withLinks(month, ids))
+    private fun canChangeHabits(month: YearMonth, current: YearMonth, editing: YearMonth?): Boolean =
+        month == current || (month < current && month == editing)
+
+    private fun insertColumn(
+        data: TrackerData,
+        today: LocalDate,
+        month: YearMonth,
+        id: String,
+        position: Int,
+        editing: YearMonth?,
+    ): Outcome {
+        val current = YearMonth.from(today)
+        if (!canChangeHabits(month, current, editing)) return Outcome.Failed(HabitError.NotEditable)
+        val columns = data.columnsFor(month, current).map { it.id }
+        return Outcome.Ok(if (id in columns) data else data.withColumns(month, current, columns.insert(position, id)))
     }
+
+    private fun <T> List<T>.insert(index: Int, item: T): List<T> =
+        toMutableList().apply { add(index.coerceIn(0, size), item) }
 
     private fun TrackerData.withHabit(habit: Habit) =
         copy(habits = habits.map { if (it.id == habit.id) habit else it })
 
-    private fun TrackerData.withLinks(month: YearMonth, ids: List<String>) =
-        copy(links = links + (month to ids))
+    /**
+     * Sets [month]'s own list. The month after a past month may still inherit that list, so it first gets
+     * its own copy of what it has now: changing one month never changes another (004 R11).
+     */
+    private fun TrackerData.withColumns(month: YearMonth, current: YearMonth, ids: List<String>): TrackerData {
+        val next = month.plusMonths(1)
+        val others = if (month < current && next !in links) links + (next to linkedIds(next)) else links
+        return copy(links = others + (month to ids))
+    }
 }

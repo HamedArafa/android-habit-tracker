@@ -108,7 +108,7 @@ fun MonthHabitsScreenContent(
 
     fun unlink(id: String) {
         val unlinked = onUnlink(id) ?: return
-        val monthName = unlinked.month.format(monthNameFormat)
+        val monthName = monthLabel(unlinked.month, ready?.currentMonth ?: unlinked.month)
         val message = if (unlinked.checkmarksKept > 0) {
             resources.getQuantityString(R.plurals.removed_kept, unlinked.checkmarksKept, unlinked.name, monthName, unlinked.checkmarksKept)
         } else {
@@ -126,7 +126,7 @@ fun MonthHabitsScreenContent(
             TopAppBar(
                 title = {
                     if (ready != null) {
-                        Text(stringResource(R.string.month_habits_title, ready.month.format(monthNameFormat)), fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.month_habits_title, monthLabel(ready.month, ready.currentMonth)), fontWeight = FontWeight.SemiBold)
                     }
                 },
                 navigationIcon = {
@@ -161,7 +161,7 @@ private fun Sections(
     onUnlink: (String) -> Unit,
     onOpenHabits: () -> Unit,
 ) {
-    val monthName = state.month.format(monthNameFormat)
+    val monthName = monthLabel(state.month, state.currentMonth)
     val listState = rememberLazyListState()
 
     // Adding removes a row from Library and adds one above it. By default the list follows the first
@@ -194,7 +194,8 @@ private fun Sections(
         ) {
             item(key = "hint") {
                 Text(
-                    stringResource(R.string.month_habits_hint),
+                    if (state.isPast) stringResource(R.string.past_month_habits_hint, monthName)
+                    else stringResource(R.string.month_habits_hint),
                     Modifier.padding(horizontal = 8.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -206,11 +207,12 @@ private fun Sections(
             }
             itemsIndexed(state.linked, key = { _, row -> row.habit.id }) { index, row ->
                 CardItem(index, state.linked.size, Modifier.animateItem()) {
-                    HabitRowLayout(row.habit.name, row.status.monthText(state.month)) {
+                    HabitRowLayout(row.habit.name, row.status.monthText(state.currentMonth)) {
                         MoveButton(
                             painterResource(R.drawable.ic_remove),
                             stringResource(R.string.remove_habit_from, row.habit.name, monthName),
                             filled = false,
+                            enabled = row.status !is HabitStatus.Ticked, // its subtitle says why (004 R12)
                         ) { guarded { onUnlink(row.habit.id) } }
                     }
                 }
@@ -226,7 +228,7 @@ private fun Sections(
             }
             itemsIndexed(state.library, key = { _, row -> row.habit.id }) { index, row ->
                 CardItem(index, state.library.size, Modifier.animateItem()) {
-                    HabitRowLayout(row.habit.name, row.status.monthText(state.month)) {
+                    HabitRowLayout(row.habit.name, row.status.monthText(state.currentMonth)) {
                         MoveButton(
                             rememberVectorPainter(Icons.Default.Add),
                             stringResource(R.string.add_habit_to, row.habit.name, monthName),
@@ -282,14 +284,18 @@ private fun EmptySection(text: String) {
 
 /** "+" or "−": a 36dp circle inside a 48dp touch target. */
 @Composable
-private fun MoveButton(icon: Painter, label: String, filled: Boolean, onClick: () -> Unit) {
+private fun MoveButton(icon: Painter, label: String, filled: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    IconButton(onClick) {
+    IconButton(onClick, enabled = enabled) {
         Surface(
             shape = CircleShape,
             color = if (filled) colors.primaryContainer else colors.surfaceContainerLowest,
-            contentColor = if (filled) colors.onPrimaryContainer else colors.onSurface,
-            modifier = Modifier.size(36.dp).then(if (filled) Modifier else Modifier.border(1.5.dp, colors.outline, CircleShape)),
+            contentColor = when {
+                !enabled -> colors.outline.copy(alpha = 0.6f)
+                filled -> colors.onPrimaryContainer
+                else -> colors.onSurface
+            },
+            modifier = Modifier.size(36.dp).then(if (filled) Modifier else Modifier.border(1.5.dp, if (enabled) colors.outline else colors.outlineVariant, CircleShape)),
         ) {
             Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(20.dp)) }
         }
@@ -300,6 +306,7 @@ private fun MoveButton(icon: Painter, label: String, filled: Boolean, onClick: (
 private fun HabitStatus.monthText(current: YearMonth): String = when (this) {
     is HabitStatus.Tracking -> stringResource(R.string.status_tracking, done, daysSoFar)
     is HabitStatus.OffKept -> pluralStringResource(R.plurals.status_kept, checkmarks, checkmarks)
+    is HabitStatus.Ticked -> pluralStringResource(R.plurals.status_ticked, checkmarks, checkmarks)
     is HabitStatus.LastTracked -> lastTrackedText(month, current)
     HabitStatus.NeverTracked -> stringResource(R.string.status_never)
 }

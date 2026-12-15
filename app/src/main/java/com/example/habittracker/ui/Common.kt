@@ -140,9 +140,10 @@ internal fun HabitRowLayout(name: String, subtitle: String, trailing: @Composabl
     }
 }
 
-/** "Last tracked in October", or "October 2025" when it was another year. */
+/** "October", or "October 2025" when it isn't this year. */
+internal fun monthLabel(month: YearMonth, current: YearMonth): String =
+    month.format(if (month.year == current.year) monthNameFormat else monthYearFormat)
+
 @Composable
-internal fun lastTrackedText(month: YearMonth, current: YearMonth): String = stringResource(
-    R.string.status_last_tracked,
-    month.format(if (month.year == current.year) monthNameFormat else monthYearFormat),
-)
+internal fun lastTrackedText(month: YearMonth, current: YearMonth): String =
+    stringResource(R.string.status_last_tracked, monthLabel(month, current))

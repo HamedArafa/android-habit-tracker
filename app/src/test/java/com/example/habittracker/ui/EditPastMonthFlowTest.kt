@@ -1,0 +1,86 @@
+package com.example.habittracker.ui
+
+import com.example.habittracker.data.HabitJsonCodec
+import com.example.habittracker.data.HabitRepository
+import com.example.habittracker.domain.Completion
+import com.example.habittracker.domain.Habit
+import com.example.habittracker.domain.TrackerData
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+import java.time.YearMonth
+
+/** The three screens' view models together, on one repository and wired as in MainActivity (004 R10). */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EditPastMonthFlowTest {
+    private val dec15 = LocalDate.of(2026, 12, 15)
+    private val dec = YearMonth.of(2026, 12)
+    private val nov = YearMonth.of(2026, 11)
+    private val data = TrackerData(
+        habits = listOf(Habit("water", "Water")),
+        links = mapOf(nov to listOf("water")), // December carries it over
+        completions = setOf(Completion(dec.atDay(1), "water")),
+    )
+
+    @Before fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    /** Shows one screen for longer than the 5 s the others stay subscribed, as when the user is on it. */
+    private inline fun <T> TestScope.onScreen(state: StateFlow<*>, visit: () -> T): T {
+        val job = backgroundScope.launch { state.collect {} }
+        advanceTimeBy(6_000)
+        runCurrent()
+        return visit().also { runCurrent(); job.cancel() }
+    }
+
+    @Test fun `004 AC14 AC11 - a habit created while editing November is added and ticked there, only there`() = runTest {
+        val store = MemoryStore(data)
+        val repository = HabitRepository(store, backgroundScope)
+        val clock = MutableClock(dec15)
+        val month = MonthViewModel(repository, clock, clockPollMillis = 1_000)
+        val habits = HabitsViewModel(repository, clock, idGenerator = { "run" }, clockPollMillis = 1_000)
+        val monthHabits = MonthHabitsViewModel(repository, month.editing, clock, clockPollMillis = 1_000)
+        fun monthState() = month.uiState.value as MonthUiState.Ready
+
+        onScreen(month.uiState) { month.previousMonth(); month.startEditing() }
+        onScreen(habits.uiState) { assertTrue(habits.createHabit("Run") is CreateResult.Created) }
+        onScreen(monthHabits.uiState) {
+            assertEquals(nov, (monthHabits.uiState.value as MonthHabitsUiState.Ready).month)
+            assertNull(monthHabits.link("run"))
+        }
+        onScreen(month.uiState) {
+            assertEquals(nov, monthState().month)
+            assertTrue(monthState().isEditing)
+            assertEquals(listOf("water", "run"), monthState().habits.map { it.id })
+            month.setCompleted(nov.atDay(2), "run", true)
+        }
+
+        // What is on disk, read back the way the next start of the app does.
+        val saved = HabitJsonCodec.decode(HabitJsonCodec.encode(store.data))
+        assertEquals(setOf("run"), saved.completedOn(nov.atDay(2)))
+        assertEquals(listOf("water"), saved.linkedIds(dec))
+        assertEquals(setOf("water"), saved.completedOn(dec.atDay(1)))
+
+        // Editing isn't saved: a new start is on the current month with editing off (004 R10).
+        val restarted = MonthViewModel(HabitRepository(MemoryStore(saved), backgroundScope), clock, clockPollMillis = 1_000)
+        onScreen(restarted.uiState) {
+            val state = restarted.uiState.value as MonthUiState.Ready
+            assertEquals(dec to false, state.month to state.isEditing)
+        }
+    }
+}

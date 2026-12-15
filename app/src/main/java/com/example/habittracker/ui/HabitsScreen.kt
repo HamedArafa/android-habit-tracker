@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.habittracker.R
+import com.example.habittracker.domain.DeletedHabit
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import kotlinx.coroutines.launch
@@ -76,9 +77,13 @@ fun HabitsScreen(viewModel: HabitsViewModel, onChooseHabits: () -> Unit) {
         state = state,
         onChooseHabits = onChooseHabits,
         onCreate = viewModel::createHabit,
+        onRestoreFromSheet = viewModel::restoreFromSheet,
+        onNewHabitClosed = viewModel::newHabitSheetClosed,
         onAddToMonth = { viewModel.addToCurrentMonth(it) },
         onRename = viewModel::renameHabit,
         onArchive = viewModel::archiveHabit,
+        onDelete = viewModel::deleteHabit,
+        onUndoDelete = { viewModel.undoDelete(it) },
         onRestore = viewModel::restoreHabit,
         onRetry = viewModel::retryLoad,
     )
@@ -99,9 +104,13 @@ fun HabitsScreenContent(
     state: HabitsUiState,
     onChooseHabits: () -> Unit,
     onCreate: (String) -> CreateResult,
+    onRestoreFromSheet: (Habit) -> HabitError?,
+    onNewHabitClosed: () -> Added?,
     onAddToMonth: (String) -> Unit,
     onRename: (String, String) -> HabitError?,
     onArchive: (String) -> HabitError?,
+    onDelete: (String) -> DeletedHabit?,
+    onUndoDelete: (DeletedHabit) -> Unit,
     onRestore: (String, String?) -> HabitError?,
     onRetry: () -> Unit,
 ) {
@@ -122,6 +131,17 @@ fun HabitsScreenContent(
 
     // While the month is empty the card offers the next step instead (003 R12).
     val monthHasHabits = ready?.rows?.any { it.inUse } == true
+
+    // Also ends the Undo of a delete, whose name may be taken in the sheet (004, edge cases).
+    fun openNewHabit() {
+        snackbar.currentSnackbarData?.dismiss()
+        showNewHabit = true
+    }
+
+    fun openRename(id: String) {
+        snackbar.currentSnackbarData?.dismiss()
+        renamingId = id
+    }
 
     fun restored(habit: Habit, name: String = habit.name) = show(
         resources.getString(R.string.restored, name),
@@ -146,7 +166,7 @@ fun HabitsScreenContent(
         floatingActionButton = {
             if (ready != null && ready.rows.isNotEmpty()) {
                 ExtendedFloatingActionButton(
-                    onClick = { showNewHabit = true },
+                    onClick = ::openNewHabit,
                     // Labelled here: this button hides its text from screen readers.
                     icon = { Icon(Icons.Default.Add, stringResource(R.string.new_habit)) },
                     text = { Text(stringResource(R.string.new_habit), fontWeight = FontWeight.SemiBold) },
@@ -173,12 +193,17 @@ fun HabitsScreenContent(
                 HabitsUiState.LoadFailed -> LoadFailedMessage(onRetry)
                 is HabitsUiState.Ready -> Library(
                     state = state,
-                    onNewHabit = { showNewHabit = true },
+                    onNewHabit = ::openNewHabit,
                     onChooseHabits = onChooseHabits,
-                    onRename = { renamingId = it },
+                    onRename = ::openRename,
                     onArchive = { habit ->
                         if (onArchive(habit.id) == null) {
                             show(resources.getString(R.string.archived_message, habit.name), SnackAction.Undo) { onRestore(habit.id, null) }
+                        }
+                    },
+                    onDelete = { habit ->
+                        onDelete(habit.id)?.let { deleted ->
+                            show(resources.getString(R.string.deleted_message, habit.name), SnackAction.Undo) { onUndoDelete(deleted) }
                         }
                     },
                     onRestore = ::restore,
@@ -191,21 +216,18 @@ fun HabitsScreenContent(
     if (showNewHabit) {
         NewHabitSheet(
             names = ready.names,
-            onCreate = { name ->
-                when (val result = onCreate(name)) {
-                    is CreateResult.Rejected -> result.error
-                    is CreateResult.Created -> {
-                        if (monthHasHabits) {
-                            show(resources.getString(R.string.created, result.habit.name), SnackAction.AddToMonth) {
-                                onAddToMonth(result.habit.id)
-                            }
-                        }
-                        null
-                    }
+            onCreate = { name -> (onCreate(name) as? CreateResult.Rejected)?.error },
+            onRestore = onRestoreFromSheet,
+            onDismiss = {
+                showNewHabit = false
+                // Only now: while it is open the sheet hides the snackbar (004 R8).
+                onNewHabitClosed()?.let { (habit, restored) ->
+                    show(
+                        resources.getString(if (restored) R.string.restored else R.string.created, habit.name),
+                        SnackAction.AddToMonth,
+                    ) { onAddToMonth(habit.id) }
                 }
             },
-            onRestore = ::restore,
-            onDismiss = { showNewHabit = false },
         )
     }
     ready.rows.firstOrNull { it.habit.id == renamingId }?.let { row ->
@@ -234,6 +256,7 @@ private fun Library(
     onChooseHabits: () -> Unit,
     onRename: (String) -> Unit,
     onArchive: (Habit) -> Unit,
+    onDelete: (Habit) -> Unit,
     onRestore: (Habit) -> Unit,
 ) {
     // Not kept when leaving the screen, so Archived is collapsed each time it opens (003 R15).
@@ -262,7 +285,14 @@ private fun Library(
             itemsIndexed(state.rows, key = { _, row -> row.habit.id }) { index, row ->
                 CardItem(index, state.rows.size, outlined = true) {
                     HabitRowLayout(row.habit.name, row.status.libraryText(state.month)) {
-                        RowMenu(row, monthName, onRename = { onRename(row.habit.id) }, onArchive = { onArchive(row.habit) })
+                        val used = row.habit.id in state.usedIds
+                        RowMenu(
+                            row,
+                            monthName,
+                            used = used,
+                            onRename = { onRename(row.habit.id) },
+                            onRemove = { if (used) onArchive(row.habit) else onDelete(row.habit) },
+                        )
                     }
                 }
             }
@@ -353,8 +383,9 @@ private fun MonthStillEmpty(monthName: String, onChooseHabits: () -> Unit) {
     }
 }
 
+/** Rename, and Archive for a habit that is [used] or Delete for one that never was (004 R9). */
 @Composable
-private fun RowMenu(row: HabitRow, monthName: String, onRename: () -> Unit, onArchive: () -> Unit) {
+private fun RowMenu(row: HabitRow, monthName: String, used: Boolean, onRename: () -> Unit, onRemove: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -369,11 +400,11 @@ private fun RowMenu(row: HabitRow, monthName: String, onRename: () -> Unit, onAr
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text(stringResource(R.string.archive))
+                        Text(stringResource(if (used) R.string.archive else R.string.delete))
                         if (row.inUse) {
                             // Readable although the item is disabled: it says what to do first (003 R14).
                             Text(
-                                stringResource(R.string.archive_in_use, monthName),
+                                stringResource(R.string.remove_first, monthName),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -381,7 +412,7 @@ private fun RowMenu(row: HabitRow, monthName: String, onRename: () -> Unit, onAr
                     }
                 },
                 enabled = !row.inUse,
-                onClick = { open = false; onArchive() },
+                onClick = { open = false; onRemove() },
             )
         }
     }
@@ -413,6 +444,7 @@ private fun HabitStatus.libraryText(current: YearMonth): String {
     return when (this) {
         is HabitStatus.Tracking -> stringResource(R.string.status_tracked_in, monthName)
         is HabitStatus.OffKept -> pluralStringResource(R.plurals.status_kept_in, checkmarks, checkmarks, monthName)
+        is HabitStatus.Ticked -> pluralStringResource(R.plurals.status_ticked, checkmarks, checkmarks)
         is HabitStatus.LastTracked -> lastTrackedText(month, current)
         HabitStatus.NeverTracked -> stringResource(R.string.status_never)
     }

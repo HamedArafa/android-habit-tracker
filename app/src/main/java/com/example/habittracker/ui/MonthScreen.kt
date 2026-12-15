@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,9 +55,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +80,8 @@ private val MinDateColumnWidth = 76.dp
 private val DatePadding = 8.dp
 private val MinHabitColumnWidth = 72.dp
 private val DateFontSize = 14.sp
-private val TileHeight = 76.dp
+private val MinTileHeight = 40.dp
+private val TileLineHeight = 16.sp
 private val monthTitleFormat = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val dayFormat = DateTimeFormatter.ofPattern("EEE d")
 
@@ -89,6 +95,8 @@ fun MonthScreen(viewModel: MonthViewModel, onChooseHabits: () -> Unit, onOpenHab
         onChooseHabits = onChooseHabits,
         onOpenHabits = onOpenHabits,
         onToggle = viewModel::setCompleted,
+        onStartEditing = viewModel::startEditing,
+        onStopEditing = viewModel::stopEditing,
         onRetry = viewModel::retryLoad,
     )
 }
@@ -101,6 +109,8 @@ fun MonthScreenContent(
     onChooseHabits: () -> Unit,
     onOpenHabits: () -> Unit,
     onToggle: (LocalDate, String, Boolean) -> Unit,
+    onStartEditing: () -> Unit,
+    onStopEditing: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val ready = state as? MonthUiState.Ready
@@ -112,8 +122,8 @@ fun MonthScreenContent(
                 canGoForward = ready?.canGoToNextMonth == true,
                 onPreviousMonth = onPreviousMonth,
                 onNextMonth = onNextMonth,
-                // Past months are read-only, so there is nothing to choose there (002 R11).
-                onChooseHabits = onChooseHabits.takeIf { ready?.isCurrentMonth == true },
+                // A past month's habits can only be changed while it is being edited (004 R6).
+                onChooseHabits = onChooseHabits.takeIf { ready != null && (ready.isCurrentMonth || ready.isEditing) },
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -124,14 +134,14 @@ fun MonthScreenContent(
                 MonthUiState.LoadFailed -> LoadFailedMessage(onRetry)
                 is MonthUiState.Ready -> Column(Modifier.fillMaxSize()) {
                     if (state.saveFailed) SaveFailedBanner()
+                    val currentIsEmpty = state.isCurrentMonth && state.active.isEmpty()
+                    if (state.isCurrentMonth && !currentIsEmpty) TodayCard(state, onToggle)
+                    // An empty current month keeps its single button (003 R13): there is nothing to tick.
+                    if (!currentIsEmpty || state.isEditing) EditRow(state, onStartEditing, onStopEditing)
                     when {
-                        state.isCurrentMonth && state.active.isEmpty() ->
-                            EmptyMonth(state, if (state.libraryIsEmpty) onOpenHabits else onChooseHabits)
-                        state.habits.isEmpty() -> CenteredMessage(stringResource(R.string.empty_past_month)) {}
-                        else -> {
-                            if (state.isCurrentMonth) TodayCard(state, onToggle)
-                            HabitGrid(state, onToggle)
-                        }
+                        currentIsEmpty -> EmptyMonth(state, if (state.libraryIsEmpty) onOpenHabits else onChooseHabits)
+                        state.habits.isEmpty() -> EmptyPastMonth(state, onChooseHabits)
+                        else -> HabitGrid(state, onToggle)
                     }
                 }
             }
@@ -150,6 +160,67 @@ private fun EmptyMonth(state: MonthUiState.Ready, onClick: () -> Unit) {
                 else stringResource(R.string.choose_habits_for, monthName),
                 fontWeight = FontWeight.SemiBold,
             )
+        }
+    }
+}
+
+/** Without editing there is only the text; the Edit row above it is the way in (004 R6). */
+@Composable
+private fun EmptyPastMonth(state: MonthUiState.Ready, onChooseHabits: () -> Unit) {
+    CenteredMessage(stringResource(R.string.empty_past_month)) {
+        if (state.isEditing) {
+            Button(onChooseHabits, Modifier.heightIn(min = 48.dp)) {
+                Text(
+                    stringResource(R.string.choose_habits_for, state.month.format(monthNameFormat)),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+/** Above the grid in every month: says what can be changed, and turns editing on and off (004 R5). */
+@Composable
+private fun EditRow(state: MonthUiState.Ready, onStart: () -> Unit, onStop: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val monthName = state.month.format(monthNameFormat)
+    val editing = state.isEditing
+    Row(
+        Modifier
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .fillMaxWidth()
+            .then(if (editing) Modifier.background(colors.primaryContainer, RoundedCornerShape(14.dp)) else Modifier)
+            .heightIn(min = 48.dp)
+            .padding(start = if (editing) 14.dp else 8.dp, end = if (editing) 6.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (editing) {
+            Icon(Icons.Outlined.Edit, contentDescription = null, Modifier.size(18.dp), tint = colors.onPrimaryContainer)
+        }
+        // The same text in both states, so a screen reader announces the change (004 AC17). A past month
+        // has nothing to explain: its button says it all.
+        Text(
+            when {
+                editing -> stringResource(R.string.editing_month, monthName)
+                state.isCurrentMonth -> stringResource(R.string.last_days_editable)
+                else -> ""
+            },
+            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            fontSize = if (editing) 15.sp else 13.sp,
+            fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (editing) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        )
+        if (editing) {
+            Button(onStop, Modifier.heightIn(min = 36.dp), contentPadding = PaddingValues(horizontal = 18.dp)) { Text(stringResource(R.string.done), fontWeight = FontWeight.SemiBold) }
+        } else {
+            // "Full" sets it apart from the last 3 days, which need no button in the current month.
+            val text = stringResource(if (state.isCurrentMonth) R.string.full_edit else R.string.edit)
+            val label = stringResource(if (state.isCurrentMonth) R.string.full_edit_month else R.string.edit_month, monthName)
+            TextButton(onStart, Modifier.heightIn(min = 48.dp).semantics { contentDescription = label }) {
+                Icon(Icons.Outlined.Edit, contentDescription = null, Modifier.size(18.dp))
+                Text(text, Modifier.padding(start = 6.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -210,14 +281,17 @@ private fun TodayCard(state: MonthUiState.Ready, onToggle: (LocalDate, String, B
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.today_title, state.today.format(dayFormat)),
                     Modifier.weight(1f),
-                    fontSize = 17.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
@@ -253,30 +327,37 @@ private fun ProgressBar(fraction: Float) {
     }
 }
 
-/** Three tiles per row. Up to six habits show as two rows; more scroll sideways in two rows. */
+/**
+ * Small tiles that all have the same size (004 R14). Three per row, or two at a large font size. Up to two
+ * rows; with more habits than that, the two rows scroll sideways.
+ */
 @Composable
 private fun TodayTiles(habits: List<Habit>, done: Set<String>, onToggle: (Habit, Boolean) -> Unit) {
     val gap = 8.dp
-    if (habits.size <= 6) {
-        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-            habits.chunked(3).forEach { row ->
+    val density = LocalDensity.current
+    val perRow = if (density.fontScale > 1.3f) 2 else 3
+    // Room for two lines of text in every tile, so a long name doesn't make its tile taller than the others.
+    val tileHeight = maxOf(MinTileHeight, with(density) { TileLineHeight.toDp() } * 2 + 8.dp)
+    if (habits.size <= perRow * 2) {
+        Column {
+            habits.chunked(perRow).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEach { habit ->
-                        TodayTile(habit, habit.id in done, Modifier.weight(1f)) { onToggle(habit, it) }
+                        TodayTile(habit, habit.id in done, tileHeight, Modifier.weight(1f)) { onToggle(habit, it) }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
     } else {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // A little less than a third, so the next column peeks in and invites a swipe.
-            val tileWidth = (maxWidth - gap * 2) / 3.25f
+            // A little narrower than in a full row, so the next column peeks in and invites a swipe.
+            val tileWidth = (maxWidth - gap * (perRow - 1)) / (perRow + 0.25f)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 items(habits.chunked(2), key = { it.first().id }) { column ->
-                    Column(Modifier.width(tileWidth), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    Column(Modifier.width(tileWidth)) {
                         column.forEach { habit ->
-                            TodayTile(habit, habit.id in done, Modifier.fillMaxWidth()) { onToggle(habit, it) }
+                            TodayTile(habit, habit.id in done, tileHeight, Modifier.fillMaxWidth()) { onToggle(habit, it) }
                         }
                     }
                 }
@@ -285,34 +366,43 @@ private fun TodayTiles(habits: List<Habit>, done: Set<String>, onToggle: (Habit,
     }
 }
 
+/** The tap target is 4dp taller than the tile at the top and the bottom, which is also the gap between rows. */
 @Composable
-private fun TodayTile(habit: Habit, checked: Boolean, modifier: Modifier, onToggle: (Boolean) -> Unit) {
+private fun TodayTile(habit: Habit, checked: Boolean, height: Dp, modifier: Modifier, onToggle: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (checked) colors.primary else colors.surfaceContainerLowest,
-        contentColor = if (checked) colors.onPrimary else colors.onSurface,
-        border = if (checked) null else BorderStroke(1.5.dp, colors.outline.copy(alpha = 0.45f)),
-        modifier = modifier
-            .heightIn(min = TileHeight)
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onToggle),
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onToggle)
+            .padding(vertical = 4.dp),
     ) {
-        Column(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Surface(
+            shape = shape,
+            color = if (checked) colors.primary else colors.surfaceContainerLowest,
+            contentColor = if (checked) colors.onPrimary else colors.onSurface,
+            border = if (checked) null else BorderStroke(1.5.dp, colors.outline.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth().height(height),
         ) {
-            if (checked) {
-                Icon(Icons.Default.Check, contentDescription = null, Modifier.size(22.dp))
-            } else {
-                Box(Modifier.padding(1.dp).size(20.dp).border(2.dp, colors.outline, RoundedCornerShape(6.dp)))
+            Row(
+                Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (checked) {
+                    Icon(Icons.Default.Check, contentDescription = null, Modifier.size(18.dp))
+                } else {
+                    Box(Modifier.size(18.dp).border(2.dp, colors.outline, RoundedCornerShape(5.dp)))
+                }
+                Text(
+                    habit.name,
+                    fontSize = 13.sp,
+                    lineHeight = TileLineHeight,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                habit.name,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -386,13 +476,13 @@ private fun HabitGrid(state: MonthUiState.Ready, onToggle: (LocalDate, String, B
                         habits = state.habits,
                         columnWidth = columnWidth,
                         modifier = Modifier
-                            .heightIn(min = if (day.isToday) 48.dp else 40.dp)
+                            .heightIn(min = if (day.isEditable) 48.dp else 40.dp)
                             .then(
                                 if (day.isToday) Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
                                 else Modifier,
                             ),
                     ) { habit ->
-                        GridCell(day, habit, onToggle)
+                        GridCell(day, habit, canTick = state.canTick(day, habit), onToggle)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 }
@@ -437,26 +527,26 @@ private fun GridRow(
     }
 }
 
-/** A rounded square: filled when done; today's are tappable (48dp target), all others read-only. */
+/** A rounded square: filled when done. Stronger, with a 48dp target, if it [canTick]; else read-only. */
 @Composable
-private fun GridCell(day: DayRow, habit: Habit, onToggle: (LocalDate, String, Boolean) -> Unit) {
+private fun GridCell(day: DayRow, habit: Habit, canTick: Boolean, onToggle: (LocalDate, String, Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val done = habit.id in day.completed
     val description = stringResource(R.string.cell_description, habit.name, day.date.format(dayFormat))
     val stateText = stringResource(if (done) R.string.cell_done else R.string.cell_not_done)
     val shape = RoundedCornerShape(6.dp)
     val fill: Color = when {
-        !done -> Color.Transparent
-        day.isToday -> colors.primary
+        !done -> if (canTick) colors.surfaceContainerLowest else Color.Transparent
+        canTick -> colors.primary
         else -> colors.secondary
     }
     val border: BorderStroke? = when {
         done -> null
-        day.isToday -> BorderStroke(2.dp, colors.primary)
+        canTick -> BorderStroke(2.dp, colors.primary)
         day.isFuture -> BorderStroke(1.5.dp, colors.outlineVariant)
         else -> BorderStroke(1.5.dp, colors.outline.copy(alpha = 0.5f))
     }
-    val target = if (day.isEditable && !habit.archived) {
+    val target = if (canTick) {
         Modifier
             .size(48.dp)
             .toggleable(value = done, role = Role.Checkbox, onValueChange = { onToggle(day.date, habit.id, it) })

@@ -21,9 +21,14 @@ class HabitRulesTest {
     private fun ok(outcome: Outcome) = (outcome as Outcome.Ok).data
     private fun err(outcome: Outcome) = (outcome as Outcome.Failed).error
 
-    /** Removes [id] from December, then archives it: the only way to archive a habit in use (003 S5). */
-    private fun archive(data: TrackerData, id: String): TrackerData =
-        ok(HabitRules.archiveHabit(ok(HabitRules.unlink(data, today, dec, id)), today, id))
+    /**
+     * Removes [id] from December, then archives it: the only way to archive a habit in use (003 S5). Only
+     * a ticked habit can be archived (004 R9), so one without checkmarks gets one in September first.
+     */
+    private fun archive(data: TrackerData, id: String): TrackerData {
+        val used = if (data.isUsed(id)) data else data.copy(completions = data.completions + Completion(sep.atDay(1), id))
+        return ok(HabitRules.archiveHabit(ok(HabitRules.unlink(used, today, dec, id)), today, id))
+    }
 
     private fun roundTrip(data: TrackerData) = HabitJsonCodec.decode(HabitJsonCodec.encode(data))
 
@@ -76,7 +81,7 @@ class HabitRulesTest {
         assertEquals(listOf(quran, ddia), step2.library) // still in the library
     }
 
-    // ---- setCompleted (001 R4–R5) ------------------------------------------------------------
+    // ---- setCompleted (001 R4–R5, 004 R4, R7) ------------------------------------------------------------
 
     @Test fun `can check and uncheck today`() {
         val checked = ok(HabitRules.setCompleted(withHabits, today, today, "quran", true))
@@ -91,10 +96,40 @@ class HabitRulesTest {
         assertEquals(withHabits, ok(HabitRules.setCompleted(withHabits, today, today, "quran", false)))
     }
 
-    @Test fun `past and future days are rejected`() {
-        for (date in listOf(today.minusDays(1), today.plusDays(1), LocalDate.of(2026, 11, 30))) {
-            assertEquals(HabitError.NotToday, err(HabitRules.setCompleted(withHabits, today, date, "quran", true)))
+    @Test fun `004 AC8 - the last three days can be ticked and unticked and no others`() {
+        val dec15 = dec.atDay(15)
+        for (day in 13..15) {
+            val ticked = ok(HabitRules.setCompleted(withHabits, dec15, dec.atDay(day), "quran", true))
+            assertEquals(setOf(Completion(dec.atDay(day), "quran")), ticked.completions)
+            assertEquals(withHabits, ok(HabitRules.setCompleted(ticked, dec15, dec.atDay(day), "quran", false)))
         }
+        for (date in listOf(dec.atDay(12), dec.atDay(16), nov.atDay(15))) {
+            assertEquals(HabitError.NotEditable, err(HabitRules.setCompleted(withHabits, dec15, date, "quran", true)))
+        }
+    }
+
+    @Test fun `004 AC9 - on the 1st the last days of the month before can be ticked, also across a year`() {
+        val data = TrackerData(habits = listOf(quran, ddia), links = mapOf(nov to listOf("quran"), dec to listOf("ddia")))
+        for (day in 29..30) {
+            assertEquals(setOf("quran"), ok(HabitRules.setCompleted(data, dec.atDay(1), nov.atDay(day), "quran", true)).completedOn(nov.atDay(day)))
+        }
+        assertEquals(HabitError.NotEditable, err(HabitRules.setCompleted(data, dec.atDay(1), nov.atDay(28), "quran", true)))
+        // November doesn't show DDIA, although December does.
+        assertEquals(HabitError.UnknownHabit, err(HabitRules.setCompleted(data, dec.atDay(1), nov.atDay(30), "ddia", true)))
+        for (day in 30..31) assertTrue(HabitRules.setCompleted(data, jan.atDay(1), dec.atDay(day), "ddia", true) is Outcome.Ok)
+        assertEquals(HabitError.NotEditable, err(HabitRules.setCompleted(data, jan.atDay(1), dec.atDay(29), "ddia", true)))
+    }
+
+    @Test fun `004 AC10 - editing opens every day up to today of that month only`() {
+        val data = TrackerData(habits = listOf(quran), links = mapOf(YearMonth.of(2026, 10) to listOf("quran")))
+        val dec15 = dec.atDay(15)
+        fun tick(date: LocalDate, editing: YearMonth) = HabitRules.setCompleted(data, dec15, date, "quran", true, editing)
+        for (day in 1..30) assertTrue(tick(nov.atDay(day), nov) is Outcome.Ok)
+        for (date in listOf(dec.atDay(5), LocalDate.of(2026, 10, 5), dec.atDay(16))) {
+            assertEquals(HabitError.NotEditable, err(tick(date, nov)))
+        }
+        for (day in 1..15) assertTrue(tick(dec.atDay(day), dec) is Outcome.Ok)
+        assertEquals(HabitError.NotEditable, err(tick(dec.atDay(16), dec)))
     }
 
     @Test fun `a habit not linked this month cannot be ticked`() {
@@ -169,19 +204,22 @@ class HabitRulesTest {
         assertEquals(readTenTicks.completions, relinked.completions)
     }
 
-    @Test fun `002 AC7 - a habit linked on the 13th starts with unchecked earlier days and only today editable`() {
+    @Test fun `002 AC7 - a habit linked on the 13th starts with unchecked earlier days, the last three editable`() {
         val walk = Habit("walk", "Walk")
         val data = TrackerData(habits = listOf(walk))
         val linked = ok(HabitRules.link(data, today, dec, "walk"))
         assertEquals(0, linked.checkmarks("walk", dec))
-        assertEquals(HabitError.NotToday, err(HabitRules.setCompleted(linked, today, dec.atDay(12), "walk", true)))
+        assertEquals(HabitError.NotEditable, err(HabitRules.setCompleted(linked, today, dec.atDay(10), "walk", true)))
         assertEquals(setOf("walk"), ok(HabitRules.setCompleted(linked, today, today, "walk", true)).completedOn(today))
     }
 
-    @Test fun `002 AC11 - linking or unlinking a past or future month is rejected by the rules`() {
-        for (month in listOf(nov, jan)) {
-            assertEquals(HabitError.NotCurrentMonth, err(HabitRules.link(withHabits, today, month, "quran")))
-            assertEquals(HabitError.NotCurrentMonth, err(HabitRules.unlink(withHabits, today, month, "quran")))
+    @Test fun `002 AC11 004 AC13 - changing the habits of a month that isn't being edited is rejected by the rules`() {
+        val oct = YearMonth.of(2026, 10)
+        // January hasn't started, so it is refused even as the month being edited.
+        for ((month, editing) in listOf(nov to null, jan to null, jan to jan, nov to oct, nov to dec)) {
+            assertEquals(HabitError.NotEditable, err(HabitRules.link(withHabits, today, month, "quran", editing)))
+            assertEquals(HabitError.NotEditable, err(HabitRules.unlink(withHabits, today, month, "quran", editing)))
+            assertEquals(HabitError.NotEditable, err(HabitRules.undoUnlink(withHabits, today, month, "quran", 0, editing)))
         }
     }
 
@@ -201,7 +239,7 @@ class HabitRulesTest {
     @Test fun `002 AC6 - undo links the habit back into its old column`() {
         val three = withHabits.copy(habits = withHabits.habits + read, links = mapOf(dec to listOf("quran", "read", "ddia")))
         val off = ok(HabitRules.unlink(three, today, dec, "read"))
-        assertEquals(listOf("quran", "read", "ddia"), ok(HabitRules.link(off, today, dec, "read", position = 1)).linkedIds(dec))
+        assertEquals(listOf("quran", "read", "ddia"), ok(HabitRules.undoUnlink(off, today, dec, "read", position = 1)).linkedIds(dec))
         assertEquals(listOf("quran", "ddia", "read"), ok(HabitRules.link(off, today, dec, "read")).linkedIds(dec))
     }
 
@@ -293,11 +331,58 @@ class HabitRulesTest {
         assertEquals(walkInThePast, ok(HabitRules.restoreHabit(after, "walk"))) // Undo
     }
 
-    @Test fun `003 AC11 - a never tracked habit can be archived and restored to its old place`() {
+    // Replaces 003 AC11: a habit that was never ticked is deleted now, not archived.
+    @Test fun `004 AC5 AC6 - a habit that was never ticked is deleted, and undo puts it back in its place`() {
         val data = TrackerData(habits = listOf(stretch, quran), links = mapOf(dec to listOf("quran")))
-        val archived = ok(HabitRules.archiveHabit(data, today, "stretch"))
-        assertEquals(listOf(quran), archived.library)
-        assertEquals(listOf(stretch, quran), ok(HabitRules.restoreHabit(archived, "stretch")).library)
+        assertEquals(HabitError.NeverTicked, err(HabitRules.archiveHabit(data, today, "stretch")))
+        val deleted = HabitRules.locate(data, "stretch")!!
+        val after = roundTrip(ok(HabitRules.deleteHabit(data, today, "stretch")))
+        assertEquals(listOf(quran), after.habits)
+        assertEquals(data, ok(HabitRules.undoDelete(after, deleted)))
+        // The name is free again. Once it is taken, undo is refused instead of making a duplicate.
+        val taken = ok(HabitRules.createHabit(after, "new", "Stretch"))
+        assertEquals(HabitError.DuplicateName, err(HabitRules.undoDelete(taken, deleted)))
+    }
+
+    @Test fun `004 AC19 - deleting removes its empty columns from past months and undo restores them`() {
+        val oct = YearMonth.of(2026, 10)
+        val data = TrackerData(
+            habits = listOf(quran, walk, ddia),
+            links = mapOf(oct to listOf("walk", "quran"), nov to listOf("quran", "walk", "ddia"), dec to listOf("quran")),
+            completions = setOf(Completion(nov.atDay(3), "quran")),
+        )
+        val deleted = HabitRules.locate(data, "walk")!!
+        val after = ok(HabitRules.deleteHabit(data, today, "walk"))
+        assertEquals(listOf(quran), after.columnsFor(oct, dec))
+        assertEquals(listOf(quran, ddia), after.columnsFor(nov, dec))
+        assertEquals(data.completions, after.completions)
+        assertEquals(data, ok(HabitRules.undoDelete(after, deleted)))
+    }
+
+    @Test fun `004 AC6 - a habit with one checkmark in any month is archived and can't be deleted`() {
+        for (month in listOf(sep, nov, dec)) {
+            val data = TrackerData(habits = listOf(read), completions = setOf(Completion(month.atDay(2), "read")))
+            assertEquals(HabitError.HasCheckmarks, err(HabitRules.deleteHabit(data, today, "read")))
+            assertTrue(HabitRules.archiveHabit(data, today, "read") is Outcome.Ok)
+            // Unticked again, it is unused from then on.
+            val unticked = data.copy(completions = emptySet())
+            assertTrue(HabitRules.deleteHabit(unticked, today, "read") is Outcome.Ok)
+        }
+    }
+
+    @Test fun `004 AC7 - an unticked habit in the current month must be removed before it can be deleted`() {
+        assertEquals(HabitError.InUse, err(HabitRules.deleteHabit(withHabits, today, "quran")))
+        val inherited = TrackerData(habits = listOf(quran), links = mapOf(nov to listOf("quran")))
+        assertEquals(HabitError.InUse, err(HabitRules.deleteHabit(inherited, today, "quran")))
+        val removed = ok(HabitRules.unlink(withHabits, today, dec, "quran"))
+        assertEquals(listOf(ddia), ok(HabitRules.deleteHabit(removed, today, "quran")).habits)
+    }
+
+    @Test fun `a habit archived in v1_1 without checkmarks is restored before it can be deleted`() {
+        val data = TrackerData(habits = listOf(stretch.copy(archived = true)))
+        assertEquals(HabitError.UnknownHabit, err(HabitRules.deleteHabit(data, today, "stretch")))
+        val restored = ok(HabitRules.restoreHabit(data, "stretch"))
+        assertEquals(emptyList<Habit>(), ok(HabitRules.deleteHabit(restored, today, "stretch")).habits)
     }
 
     @Test fun `003 AC12 - this month's checkmarks come back after removing archiving restoring and adding`() {
@@ -389,6 +474,100 @@ class HabitRulesTest {
         val removed = ok(HabitRules.unlink(readTenTicks, today, dec, "read"))
         assertEquals(listOf(read), removed.columnsFor(dec, jan))
         assertEquals(dec, removed.lastTrackedBefore(jan, "read"))
+    }
+
+    // ---- editing a past month's habits (004 R6, R11 to R13) ----------------------------------------
+
+    private val water = Habit("water", "Water")
+
+    @Test fun `004 AC11 - changing November leaves December and January as they were`() {
+        // December has no list of its own yet: it carries November's over.
+        val data = TrackerData(
+            habits = listOf(water, read, walk),
+            links = mapOf(nov to listOf("water", "read")),
+            completions = setOf(Completion(nov.atDay(4), "water"), Completion(dec.atDay(4), "read")),
+        )
+        val added = ok(HabitRules.link(data, today, nov, "walk", editing = nov))
+        val after = ok(HabitRules.unlink(added, today, nov, "read", editing = nov))
+        assertEquals(listOf(water, walk), after.columnsFor(nov, dec))
+        for (month in listOf(dec, jan)) assertEquals(listOf(water, read), after.habitsFor(month))
+        assertEquals(data.completions, after.completions)
+        assertEquals(after, roundTrip(after))
+    }
+
+    @Test fun `004 AC12 - filling in a month before the first one doesn't reach the months after it`() {
+        val july = YearMonth.of(2026, 7)
+        val data = TrackerData(habits = listOf(water, read), links = mapOf(sep to listOf("read")))
+        val after = ok(HabitRules.link(data, today, july, "water", editing = july))
+        assertEquals(listOf(water), after.habitsFor(july))
+        assertEquals(emptyList<Habit>(), after.habitsFor(july.plusMonths(1)))
+        assertEquals(listOf(read), after.habitsFor(sep))
+    }
+
+    @Test fun `004 AC18 - removing a carried over habit from December leaves November alone`() {
+        val data = TrackerData(
+            habits = listOf(water, read),
+            links = mapOf(nov to listOf("water", "read")),
+            completions = setOf(Completion(nov.atDay(4), "read")),
+        )
+        val after = ok(HabitRules.unlink(data, dec.atDay(1), dec, "read"))
+        assertEquals(listOf(water), after.habitsFor(dec))
+        assertEquals(listOf(water, read), after.columnsFor(nov, dec))
+        assertEquals(data.completions, after.completions)
+    }
+
+    @Test fun `004 AC15 - a ticked habit can't be removed from a past month until it is unticked`() {
+        val ticks = listOf(3, 4, 5).map { nov.atDay(it) }
+        val data = TrackerData(
+            habits = listOf(water, read, walk),
+            links = mapOf(nov to listOf("water", "read", "walk")),
+            completions = ticks.map { Completion(it, "read") }.toSet(),
+        )
+        assertEquals(HabitError.HasCheckmarks, err(HabitRules.unlink(data, today, nov, "read", editing = nov)))
+        val unticked = ticks.fold(data) { d, date -> ok(HabitRules.setCompleted(d, today, date, "read", false, editing = nov)) }
+        val removed = ok(HabitRules.unlink(unticked, today, nov, "read", editing = nov))
+        assertEquals(listOf(water, walk), removed.columnsFor(nov, dec))
+        val undone = ok(HabitRules.undoUnlink(removed, today, nov, "read", position = 1, editing = nov))
+        assertEquals(listOf(water, read, walk), undone.columnsFor(nov, dec))
+    }
+
+    @Test fun `004 AC16 - unticking the last checkmark keeps the column in its place, archived or not`() {
+        for (archived in listOf(false, true)) {
+            val shown = read.copy(archived = archived)
+            // Read and Walk show in November only because of their checkmarks; December inherits November.
+            val data = TrackerData(
+                habits = listOf(shown, walk, water),
+                links = mapOf(nov to listOf("water")),
+                completions = setOf(Completion(nov.atDay(4), "read"), Completion(nov.atDay(5), "walk")),
+            )
+            val columns = listOf(water, shown, walk)
+            assertEquals(columns, data.columnsFor(nov, dec))
+            val unticked = ok(HabitRules.setCompleted(data, today, nov.atDay(4), "read", false, editing = nov))
+            assertEquals(columns, unticked.columnsFor(nov, dec))
+            assertEquals(listOf(water), unticked.habitsFor(dec)) // it doesn't come back in December
+            val ticked = ok(HabitRules.setCompleted(unticked, today, nov.atDay(9), "read", true, editing = nov))
+            assertEquals(columns, ticked.columnsFor(nov, dec))
+            assertEquals(archived, ticked.habit("read")?.archived)
+        }
+    }
+
+    @Test fun `004 R13 - an archived habit can leave a past month and come back with undo, but not be added`() {
+        val old = read.copy(archived = true)
+        val data = TrackerData(habits = listOf(old, water), links = mapOf(nov to listOf("read", "water"), dec to listOf("water")))
+        val removed = ok(HabitRules.unlink(data, today, nov, "read", editing = nov))
+        assertEquals(listOf(water), removed.columnsFor(nov, dec))
+        assertEquals(HabitError.UnknownHabit, err(HabitRules.link(removed, today, nov, "read", editing = nov)))
+        assertEquals(data, ok(HabitRules.undoUnlink(removed, today, nov, "read", position = 0, editing = nov)))
+    }
+
+    @Test fun `adding to a past month puts the habit after the columns that show by their checkmarks`() {
+        val data = TrackerData(
+            habits = listOf(read, water, walk),
+            links = mapOf(nov to listOf("water"), dec to emptyList()),
+            completions = setOf(Completion(nov.atDay(4), "read")),
+        )
+        val after = ok(HabitRules.link(data, today, nov, "walk", editing = nov))
+        assertEquals(listOf(water, read, walk), after.columnsFor(nov, dec))
     }
 
     // ---- row subtitles helpers ---------------------------------------------------------------

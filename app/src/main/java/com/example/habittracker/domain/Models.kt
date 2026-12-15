@@ -23,6 +23,7 @@ data class Completion(val date: LocalDate, val habitId: String)
  * [links] holds, per month, the ids of the habits linked to it, in column order. A month with no
  * entry of its own *inherits* the nearest earlier month's links (002 R9, as 001 R1); an entry with
  * an empty list is an explicit "no habits this month" and is NOT overridden by inheritance (001 R2).
+ * Changing a past month gives the next one its own entry first, so it doesn't change too (004 R11).
  *
  * Checkmarks are stored per date and habit id and are never removed by unlinking or archiving (002 R5,
  * 003 R18), so linking a habit again in the same month brings them back.
@@ -66,6 +67,9 @@ data class TrackerData(
         val ticked = completions.filter { YearMonth.from(it.date) == month }.mapTo(HashSet()) { it.habitId }
         return linked + habits.filter { it.id in ticked && it.id !in linkedIds }
     }
+
+    /** Used means ticked at least once, in any month (004 R9). */
+    fun isUsed(id: String): Boolean = completions.any { it.habitId == id }
 
     fun completedOn(date: LocalDate): Set<String> =
         completions.filter { it.date == date }.mapTo(HashSet()) { it.habitId }

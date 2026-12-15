@@ -47,13 +47,13 @@ import com.example.habittracker.ui.theme.HabitTrackerTheme
 
 class MainActivity : ComponentActivity() {
     private val repository by lazy { (application as HabitTrackerApp).repository }
-    private val viewModels by lazy {
+    private val viewModels: ViewModelProvider by lazy {
         ViewModelProvider(
             this,
             viewModelFactory {
                 initializer { MonthViewModel(repository) }
                 initializer { HabitsViewModel(repository) }
-                initializer { MonthHabitsViewModel(repository) }
+                initializer { MonthHabitsViewModel(repository, editing = viewModels[MonthViewModel::class.java].editing) }
             },
         )
     }
@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(start) { if (chosen == null) chosen = start }
         val screen = chosen ?: start ?: Screen.Month
 
-        fun chooseHabits() {
+        fun chooseCurrentMonthHabits() {
             monthViewModel.showCurrentMonth() // so Back shows the month that was just set up (003 R2)
             chosen = Screen.MonthHabits
         }
@@ -86,10 +86,11 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     Screen.Month -> MonthScreen(
                         monthViewModel,
-                        onChooseHabits = ::chooseHabits,
+                        // For the month on screen: the current one, or a past one being edited (004 R6).
+                        onChooseHabits = { chosen = Screen.MonthHabits },
                         onOpenHabits = { chosen = Screen.Habits },
                     )
-                    Screen.Habits -> HabitsScreen(viewModels[HabitsViewModel::class.java], onChooseHabits = ::chooseHabits)
+                    Screen.Habits -> HabitsScreen(viewModels[HabitsViewModel::class.java], onChooseHabits = ::chooseCurrentMonthHabits)
                     Screen.MonthHabits -> MonthHabitsScreen(
                         viewModels[MonthHabitsViewModel::class.java],
                         onBack = { chosen = Screen.Month },

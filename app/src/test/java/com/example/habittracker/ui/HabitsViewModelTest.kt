@@ -43,7 +43,7 @@ class HabitsViewModelTest {
         links = mapOf(oct to listOf("med"), YearMonth.of(2026, 11) to emptyList(), dec to listOf("water", "read", "walk")),
         completions = (1..12).map { Completion(dec.atDay(it), "water") }.toSet() +
             (1..10).map { Completion(dec.atDay(it), "read") } +
-            listOf(Completion(dec.atDay(10), "walk"), Completion(dec.atDay(11), "walk")),
+            listOf(Completion(dec.atDay(10), "walk"), Completion(dec.atDay(11), "walk"), Completion(oct.atDay(5), "med")),
     )
 
     @Before fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
@@ -167,6 +167,51 @@ class HabitsViewModelTest {
         assertEquals(HabitError.DuplicateName, vm.restoreHabit("r1"))
         assertNull(vm.restoreHabit("r1", "Read old")); runCurrent()
         assertEquals(listOf("r1", "read"), vm.order())
+    }
+
+    @Test fun `004 AC4 - the snackbar after the sheet closes is about the last habit added`() = runTest {
+        val vm = opened()
+        assertNull(vm.newHabitSheetClosed()) // nothing added
+        vm.create("Run"); val yoga = vm.create("Yoga")
+        assertEquals(Added(yoga, restored = false), vm.newHabitSheetClosed())
+        assertNull(vm.newHabitSheetClosed()) // only once
+        assertNull(vm.addToCurrentMonth(yoga.id)); runCurrent()
+        assertTrue(vm.row(yoga.id).inUse)
+    }
+
+    @Test fun `004 AC4 - with an empty month there is only the card`() = runTest {
+        val vm = opened(TrackerData(habits = listOf(water)))
+        vm.create("Run"); runCurrent()
+        assertNull(vm.newHabitSheetClosed())
+        assertTrue(vm.ready().monthIsEmpty)
+    }
+
+    @Test fun `004 R8 - a habit restored in the sheet counts as added, one restored outside it doesn't`() = runTest {
+        val vm = opened()
+        vm.archiveHabit("med"); vm.restoreHabit("med")
+        assertNull(vm.newHabitSheetClosed())
+        vm.archiveHabit("med"); runCurrent()
+        assertNull(vm.restoreFromSheet(meditate.copy(archived = true)))
+        assertEquals(Added(meditate, restored = true), vm.newHabitSheetClosed())
+        runCurrent()
+        assertEquals(creationOrder, vm.order())
+    }
+
+    @Test fun `004 AC5 AC7 - a never ticked habit is deleted with undo, unless it is in use`() = runTest {
+        val vm = opened()
+        assertFalse("stretch" in vm.ready().usedIds)
+        assertTrue("med" in vm.ready().usedIds)
+        assertNull(vm.deleteHabit("med"))
+        vm.addToCurrentMonth("stretch")
+        assertNull(vm.deleteHabit("stretch")) // in use
+        val vm2 = opened()
+        val deleted = vm2.deleteHabit("stretch")!!
+        runCurrent()
+        assertEquals(creationOrder - "stretch", vm2.order())
+        assertTrue(vm2.ready().archived.isEmpty())
+        assertNull(HabitRules.nameProblem(vm2.ready().names, "Stretch"))
+        assertNull(vm2.undoDelete(deleted)); runCurrent()
+        assertEquals(creationOrder, vm2.order())
     }
 
     @Test fun `editing while data is still loading is rejected`() = runTest {
