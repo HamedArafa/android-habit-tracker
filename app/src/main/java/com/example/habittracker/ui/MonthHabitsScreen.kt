@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -42,6 +41,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
@@ -94,6 +99,13 @@ fun MonthHabitsScreenContent(
     // Undo is for the month it happened in, so its snackbar goes when the month does.
     LaunchedEffect(ready?.month) { snackbar.currentSnackbarData?.dismiss() }
 
+    // Undo is only for the last change, so adding a habit ends it. Otherwise it could still say that a
+    // habit is out of the month after that habit was added back (003 R9).
+    fun link(id: String) {
+        onLink(id)
+        snackbar.currentSnackbarData?.dismiss()
+    }
+
     fun unlink(id: String) {
         val unlinked = onUnlink(id) ?: return
         val monthName = unlinked.month.format(monthNameFormat)
@@ -125,14 +137,18 @@ fun MonthHabitsScreenContent(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                ActionSnackbar(data.visuals.message, data.visuals.actionLabel, onAction = data::performAction)
+            }
+        },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (state) {
                 MonthHabitsUiState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 MonthHabitsUiState.LoadFailed -> LoadFailedMessage(onRetry)
-                is MonthHabitsUiState.Ready -> Sections(state, onLink, ::unlink, onOpenHabits)
+                is MonthHabitsUiState.Ready -> Sections(state, ::link, ::unlink, onOpenHabits)
             }
         }
     }
@@ -242,10 +258,20 @@ private fun SectionTitle(text: String) {
 
 @Composable
 private fun EmptySection(text: String) {
+    val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
     Box(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .drawBehind {
+                val line = 1.5.dp.toPx()
+                drawRoundRect(
+                    outline,
+                    topLeft = Offset(line / 2, line / 2),
+                    size = Size(size.width - line, size.height - line),
+                    cornerRadius = CornerRadius(18.dp.toPx()),
+                    style = Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
+                )
+            }
             .heightIn(min = 64.dp)
             .padding(16.dp),
         contentAlignment = Alignment.CenterStart,

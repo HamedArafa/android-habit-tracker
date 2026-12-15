@@ -13,16 +13,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.habittracker.R
@@ -64,22 +69,59 @@ internal fun CenteredMessage(text: String, action: @Composable () -> Unit) {
     }
 }
 
-/** One row of a white card that spans several list items: rounded at its ends, divided inside. */
+/**
+ * One row of a white card that spans several list items: rounded at its ends, divided inside. An
+ * [outlined] card has a thin line around the whole card, not around each row.
+ */
 @Composable
-internal fun CardItem(index: Int, count: Int, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val top = if (index == 0) 18.dp else 0.dp
-    val bottom = if (index == count - 1) 18.dp else 0.dp
+internal fun CardItem(
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    outlined: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val first = index == 0
+    val last = index == count - 1
+    fun shape(radius: Dp): Shape {
+        val top = if (first) radius else 0.dp
+        val bottom = if (last) radius else 0.dp
+        return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+    }
+    val outline = if (outlined) {
+        Modifier
+            .background(MaterialTheme.colorScheme.outlineVariant, shape(18.dp))
+            .padding(start = 1.dp, end = 1.dp, top = if (first) 1.dp else 0.dp, bottom = if (last) 1.dp else 0.dp)
+    } else {
+        Modifier
+    }
     Column(
-        modifier.background(
-            MaterialTheme.colorScheme.surfaceContainerLowest,
-            RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
-        ),
+        modifier
+            .then(outline)
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest, shape(if (outlined) 17.dp else 18.dp)),
     ) {
         content()
-        if (index != count - 1) {
+        if (!last) {
             HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
+}
+
+/** The app's snackbar: a message and, if [actionLabel] is set, one action. */
+@Composable
+internal fun ActionSnackbar(message: String, actionLabel: String?, onAction: () -> Unit) {
+    Snackbar(
+        Modifier.padding(12.dp),
+        shape = RoundedCornerShape(14.dp),
+        action = actionLabel?.let { label ->
+            {
+                TextButton(
+                    onClick = onAction,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary),
+                ) { Text(label, fontWeight = FontWeight.Bold) }
+            }
+        },
+    ) { Text(message) }
 }
 
 /** A habit's name and subtitle, with its action at the end. */

@@ -30,13 +30,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -44,10 +44,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -68,8 +71,10 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
-private val DateColumnWidth = 76.dp
+private val MinDateColumnWidth = 76.dp
+private val DatePadding = 8.dp
 private val MinHabitColumnWidth = 72.dp
+private val DateFontSize = 14.sp
 private val TileHeight = 76.dp
 private val monthTitleFormat = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val dayFormat = DateTimeFormatter.ofPattern("EEE d")
@@ -163,17 +168,25 @@ private fun MonthHeader(
                 .fillMaxWidth()
                 .statusBarsPadding() // edge-to-edge: keep the header out from under the status bar
                 .padding(horizontal = 8.dp)
-                .height(64.dp),
+                .heightIn(min = 64.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onPreviousMonth, enabled = month != null) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.previous_month))
+            // The weights give the buttons their space first. The title gets the rest and wraps if it must,
+            // so a large font never pushes a button off the screen.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onPreviousMonth, enabled = month != null) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.previous_month))
+                }
+                Text(
+                    month?.format(monthTitleFormat).orEmpty(),
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                IconButton(onClick = onNextMonth, enabled = canGoForward) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.next_month))
+                }
             }
-            Text(month?.format(monthTitleFormat).orEmpty(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = onNextMonth, enabled = canGoForward) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.next_month))
-            }
-            Spacer(Modifier.weight(1f))
             if (month != null && onChooseHabits != null) {
                 IconButton(onClick = onChooseHabits) {
                     Icon(
@@ -321,17 +334,20 @@ private fun HabitGrid(state: MonthUiState.Ready, onToggle: (LocalDate, String, B
         listState.scrollToItem(if (todayIndex >= 0) (todayIndex - 2).coerceAtLeast(0) else 0)
     }
 
+    val dateColumnWidth = dateColumnWidth(state.days)
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val available = maxWidth - DateColumnWidth - 32.dp
+        val available = maxWidth - dateColumnWidth - 32.dp
         val columnWidth: Dp = maxOf(MinHabitColumnWidth, available / state.habits.size)
 
         Column(Modifier.padding(horizontal = 16.dp)) {
             GridRow(
                 scroll = horizontalScroll,
+                dateColumnWidth = dateColumnWidth,
                 dateCell = {
                     Text(
-                        stringResource(R.string.date_header).uppercase(),
-                        fontSize = 12.sp,
+                        stringResource(R.string.date_header),
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -356,10 +372,12 @@ private fun HabitGrid(state: MonthUiState.Ready, onToggle: (LocalDate, String, B
                 items(state.days, key = { it.date.toEpochDay() }) { day ->
                     GridRow(
                         scroll = horizontalScroll,
+                        dateColumnWidth = dateColumnWidth,
                         dateCell = {
                             Text(
                                 day.date.format(dayFormat),
-                                fontSize = 14.sp,
+                                fontSize = DateFontSize,
+                                maxLines = 1,
                                 fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal,
                                 color = if (day.isFuture) MaterialTheme.colorScheme.outline
                                 else MaterialTheme.colorScheme.onSurface,
@@ -368,12 +386,11 @@ private fun HabitGrid(state: MonthUiState.Ready, onToggle: (LocalDate, String, B
                         habits = state.habits,
                         columnWidth = columnWidth,
                         modifier = Modifier
-                            .height(if (day.isToday) 48.dp else 40.dp)
+                            .heightIn(min = if (day.isToday) 48.dp else 40.dp)
                             .then(
                                 if (day.isToday) Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
                                 else Modifier,
                             ),
-                        dateStart = if (day.isToday) 8.dp else 0.dp,
                     ) { habit ->
                         GridCell(day, habit, onToggle)
                     }
@@ -384,18 +401,32 @@ private fun HabitGrid(state: MonthUiState.Ready, onToggle: (LocalDate, String, B
     }
 }
 
+/** Wide enough for the longest date of the month, in any language and at any font size. */
+@Composable
+private fun dateColumnWidth(days: List<DayRow>): Dp {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    // Bold, because today's date is, and it can be the longest one.
+    val style = LocalTextStyle.current.copy(fontSize = DateFontSize, fontWeight = FontWeight.Bold)
+    val month = days.firstOrNull()?.date
+    return remember(month, measurer, density, style) {
+        val longest = days.maxOfOrNull { measurer.measure(it.date.format(dayFormat), style, maxLines = 1).size.width } ?: 0
+        maxOf(MinDateColumnWidth, with(density) { longest.toDp() } + DatePadding * 2)
+    }
+}
+
 @Composable
 private fun GridRow(
     scroll: ScrollState,
+    dateColumnWidth: Dp,
     dateCell: @Composable () -> Unit,
     habits: List<Habit>,
     columnWidth: Dp,
     modifier: Modifier = Modifier,
-    dateStart: Dp = 0.dp,
     cell: @Composable (Habit) -> Unit,
 ) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(DateColumnWidth).padding(start = dateStart), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.width(dateColumnWidth).padding(start = DatePadding), contentAlignment = Alignment.CenterStart) {
             dateCell()
         }
         Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {

@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -32,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -141,7 +139,7 @@ fun HabitsScreenContent(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.tab_habits), fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.tab_habits), fontSize = 24.sp, fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -164,17 +162,7 @@ fun HabitsScreenContent(
                     SnackAction.Undo -> stringResource(R.string.undo)
                     null -> null
                 }
-                Snackbar(
-                    Modifier.padding(12.dp),
-                    action = label?.let { text ->
-                        {
-                            TextButton(
-                                onClick = { data.performAction() },
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary),
-                            ) { Text(text, fontWeight = FontWeight.Bold) }
-                        }
-                    },
-                ) { Text(data.visuals.message) }
+                ActionSnackbar(data.visuals.message, label, onAction = data::performAction)
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -272,7 +260,7 @@ private fun Library(
                 }
             }
             itemsIndexed(state.rows, key = { _, row -> row.habit.id }) { index, row ->
-                CardItem(index, state.rows.size) {
+                CardItem(index, state.rows.size, outlined = true) {
                     HabitRowLayout(row.habit.name, row.status.libraryText(state.month)) {
                         RowMenu(row, monthName, onRename = { onRename(row.habit.id) }, onArchive = { onArchive(row.habit) })
                     }
@@ -284,7 +272,7 @@ private fun Library(
                 }
                 if (showArchived) {
                     itemsIndexed(state.archived, key = { _, row -> row.habit.id }) { index, row ->
-                        CardItem(index, state.archived.size) {
+                        CardItem(index, state.archived.size, outlined = true) {
                             HabitRowLayout(row.habit.name, row.status.libraryText(state.month)) {
                                 val label = stringResource(R.string.restore_habit, row.habit.name)
                                 TextButton(

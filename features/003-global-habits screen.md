@@ -1,6 +1,6 @@
 # 003 — Habits management screen
 
-Status: in progress (branch `feat/003-habits-management`)
+Status: in progress (branch `feat/003-habits-management`; built, not merged; see Review)
 Release: v1.1
 Changes: 002 R1 (library and month selection become two screens), 002 R3 (Delete becomes Archive: only
 for habits not in the current month, and it can be restored), 002 R5 (a past month also shows habits
@@ -61,7 +61,7 @@ and history.
   sections come from the saved data only, so rotation or a restart never changes the order. For a moment after a tap (about a third of a
   second) "+" and "−" ignore another one, because the rows have just moved.
 - R9: Unlinking keeps the checkmarks (002 R5) and shows Undo, which puts the habit back in its
-  column. In "In <month>" the subtitle is "N of D days"; in Library it is "N checkmarks kept",
+  column. Undo is for the last change only: adding a habit dismisses it. In "In <month>" the subtitle is "N of D days"; in Library it is "N checkmarks kept",
   "Last tracked in <month>" or "Never tracked" (as 002 R15).
 - R10: Nothing can be created, renamed or archived here. "Create a new habit in Habits" opens the
   Habits tab.
@@ -280,5 +280,17 @@ Checked on a separate emulator (Android 17, 1080 × 2400), 2026-12-15:
   again after leaving an open one and coming back.
 - Upgrading a v1 data file, which keeps `habits.v1.json`.
 
-Found, not part of this feature: at large font sizes the Month grid's date column (a fixed 76 dp, from
-before 003) cuts off the day number.
+Changed after that check, to match the design canvas. The principal engineer's review then tried this
+version on an emulator, the date column in Arabic and at the largest font included:
+
+- Adding a habit on <Month> habits dismisses the Undo snackbar of an earlier removal (R9). Before, it
+  could still say "Read is out of December" after Read was added back, and its Undo did nothing.
+- The tab icons, the line above the tabs and the bold label of the selected tab; the outline of the
+  cards on Habits; the dashed outline of an empty section; the snackbar's shape.
+- Month grid: dates line up under "Day", and the date column grows with the text. It was a fixed 76 dp
+  from before 003, and cut off the day number at large font sizes.
+
+Reviews: [before the build](reviews/003-review-claude.md) (N1–N7) and
+[of the build](reviews/003-review-claude-principal.md) (P1–P9). P1 is fixed: at the largest font, Month's
+title no longer pushes the "Choose habits for <month>" button off the screen. That fix came after the
+emulator check. P2–P9 are open; P2 needs a decision from the TL and the designer before release.

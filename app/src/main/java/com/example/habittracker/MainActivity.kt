@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -29,7 +27,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
@@ -113,20 +113,27 @@ private fun Tabs(screen: Screen, onSelect: (Screen) -> Unit) {
         unselectedIconColor = colors.onSurfaceVariant,
         unselectedTextColor = colors.onSurfaceVariant,
     )
-    NavigationBar(containerColor = colors.surfaceContainerLowest) {
-        NavigationBarItem(
-            selected = screen != Screen.Habits,
-            onClick = { onSelect(Screen.Month) },
-            icon = { Icon(Icons.Default.DateRange, contentDescription = null) },
-            label = { Text(stringResource(R.string.tab_month)) },
-            colors = itemColors,
-        )
-        NavigationBarItem(
-            selected = screen == Screen.Habits,
-            onClick = { onSelect(Screen.Habits) },
-            icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
-            label = { Text(stringResource(R.string.tab_habits)) },
-            colors = itemColors,
-        )
+    Column {
+        HorizontalDivider(color = colors.outlineVariant)
+        NavigationBar(containerColor = colors.surfaceContainerLowest) {
+            NavigationBarItem(
+                selected = screen != Screen.Habits,
+                onClick = { onSelect(Screen.Month) },
+                icon = { Icon(painterResource(R.drawable.ic_month), contentDescription = null) },
+                label = { TabLabel(stringResource(R.string.tab_month), screen != Screen.Habits) },
+                colors = itemColors,
+            )
+            NavigationBarItem(
+                selected = screen == Screen.Habits,
+                onClick = { onSelect(Screen.Habits) },
+                icon = { Icon(painterResource(R.drawable.ic_habits), contentDescription = null) },
+                label = { TabLabel(stringResource(R.string.tab_habits), screen == Screen.Habits) },
+                colors = itemColors,
+            )
+        }
     }
 }
+
+@Composable
+private fun TabLabel(text: String, selected: Boolean) =
+    Text(text, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
