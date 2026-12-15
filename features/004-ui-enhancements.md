@@ -1,6 +1,6 @@
 # 004 — UI enhancements
 
-Status: in progress (branch `feat/004-ui-enhancements`)
+Status: done (676e797)
 Release: v1.2
 Changes: 001 R4 and 002 R7 (more days than today can be ticked), 002 R11 (a past month can be changed
 while it is being edited), 003 R2 (<Month> habits also opens for a past month), 003 R3 and R11 (the New
