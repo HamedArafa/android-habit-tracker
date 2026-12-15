@@ -7,6 +7,7 @@ import com.example.habittracker.data.RepositoryState
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitRules
 import com.example.habittracker.domain.TrackerData
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +51,18 @@ sealed interface MonthUiState {
 
         /** The habits that can be ticked today. */
         val active: List<Habit> get() = habits.filterNot { it.archived }
+
+        /**
+         * Per habit, the days it was ticked as a percentage of the month's finished days, so without today
+         * (005 R6). Counted from the 1st for every habit (005 R10). Null on the 1st: no day is finished.
+         */
+        val completion: Map<String, Int>? by lazy {
+            val finished = days.filterNot { it.isToday || it.isFuture }
+            if (finished.isEmpty()) return@lazy null
+            habits.associate { habit ->
+                habit.id to (100.0 * finished.count { habit.id in it.completed } / finished.size).roundToInt()
+            }
+        }
 
         /** Ticks of today, only while showing the current month (the Today card, 002 R14). */
         val todayDone: Set<String>? get() = days.firstOrNull { it.isToday }?.completed

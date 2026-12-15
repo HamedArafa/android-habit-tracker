@@ -90,7 +90,14 @@ class MainActivity : ComponentActivity() {
                         onChooseHabits = { chosen = Screen.MonthHabits },
                         onOpenHabits = { chosen = Screen.Habits },
                     )
-                    Screen.Habits -> HabitsScreen(viewModels[HabitsViewModel::class.java], onChooseHabits = ::chooseCurrentMonthHabits)
+                    Screen.Habits -> HabitsScreen(
+                        viewModels[HabitsViewModel::class.java],
+                        onTrackHabits = ::chooseCurrentMonthHabits,
+                        onOpenMonth = {
+                            monthViewModel.showCurrentMonth()
+                            chosen = Screen.Month
+                        },
+                    )
                     Screen.MonthHabits -> MonthHabitsScreen(
                         viewModels[MonthHabitsViewModel::class.java],
                         onBack = { chosen = Screen.Month },

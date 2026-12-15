@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -71,14 +73,14 @@ import kotlinx.coroutines.launch
 import java.time.YearMonth
 
 @Composable
-fun HabitsScreen(viewModel: HabitsViewModel, onChooseHabits: () -> Unit) {
+fun HabitsScreen(viewModel: HabitsViewModel, onTrackHabits: () -> Unit, onOpenMonth: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     HabitsScreenContent(
         state = state,
-        onChooseHabits = onChooseHabits,
+        onTrackHabits = onTrackHabits,
         onCreate = viewModel::createHabit,
         onRestoreFromSheet = viewModel::restoreFromSheet,
-        onNewHabitClosed = viewModel::newHabitSheetClosed,
+        onCreateClosed = { hadNoHabits -> if (viewModel.opensMonthAfterCreating(hadNoHabits)) onOpenMonth() },
         onAddToMonth = { viewModel.addToCurrentMonth(it) },
         onRename = viewModel::renameHabit,
         onArchive = viewModel::archiveHabit,
@@ -89,7 +91,7 @@ fun HabitsScreen(viewModel: HabitsViewModel, onChooseHabits: () -> Unit) {
     )
 }
 
-private enum class SnackAction { AddToMonth, Undo }
+private enum class SnackAction { TrackInMonth, Undo }
 
 /** The action's text is worked out when drawn, so its month is right after a month rollover (003 R11). */
 private class HabitSnack(override val message: String, val action: SnackAction?) : SnackbarVisuals {
@@ -102,10 +104,10 @@ private class HabitSnack(override val message: String, val action: SnackAction?)
 @Composable
 fun HabitsScreenContent(
     state: HabitsUiState,
-    onChooseHabits: () -> Unit,
-    onCreate: (String) -> CreateResult,
-    onRestoreFromSheet: (Habit) -> HabitError?,
-    onNewHabitClosed: () -> Added?,
+    onTrackHabits: () -> Unit,
+    onCreate: (String, Boolean) -> CreateResult,
+    onRestoreFromSheet: (String, Boolean) -> CreateResult,
+    onCreateClosed: (hadNoHabits: Boolean) -> Unit,
     onAddToMonth: (String) -> Unit,
     onRename: (String, String) -> HabitError?,
     onArchive: (String) -> HabitError?,
@@ -118,7 +120,9 @@ fun HabitsScreenContent(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val resources = LocalContext.current.resources
-    var showNewHabit by rememberSaveable { mutableStateOf(false) }
+    var showCreate by rememberSaveable { mutableStateOf(false) }
+    /** Whether there were no habits when the Create habit sheet opened (005 R11). */
+    var hadNoHabits by rememberSaveable { mutableStateOf(false) }
     var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
     var restoringId by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -129,13 +133,11 @@ fun HabitsScreenContent(
         }
     }
 
-    // While the month is empty the card offers the next step instead (003 R12).
-    val monthHasHabits = ready?.rows?.any { it.inUse } == true
-
     // Also ends the Undo of a delete, whose name may be taken in the sheet (004, edge cases).
-    fun openNewHabit() {
+    fun openCreate() {
         snackbar.currentSnackbarData?.dismiss()
-        showNewHabit = true
+        hadNoHabits = ready?.rows?.isEmpty() == true
+        showCreate = true
     }
 
     fun openRename(id: String) {
@@ -145,7 +147,7 @@ fun HabitsScreenContent(
 
     fun restored(habit: Habit, name: String = habit.name) = show(
         resources.getString(R.string.restored, name),
-        SnackAction.AddToMonth.takeIf { monthHasHabits },
+        SnackAction.TrackInMonth,
     ) { onAddToMonth(habit.id) }
 
     fun restore(habit: Habit) {
@@ -166,10 +168,10 @@ fun HabitsScreenContent(
         floatingActionButton = {
             if (ready != null && ready.rows.isNotEmpty()) {
                 ExtendedFloatingActionButton(
-                    onClick = ::openNewHabit,
+                    onClick = ::openCreate,
                     // Labelled here: this button hides its text from screen readers.
-                    icon = { Icon(Icons.Default.Add, stringResource(R.string.new_habit)) },
-                    text = { Text(stringResource(R.string.new_habit), fontWeight = FontWeight.SemiBold) },
+                    icon = { Icon(Icons.Default.Add, stringResource(R.string.create_habit)) },
+                    text = { Text(stringResource(R.string.create_habit), fontWeight = FontWeight.SemiBold) },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 )
@@ -178,7 +180,7 @@ fun HabitsScreenContent(
         snackbarHost = {
             SnackbarHost(snackbar) { data ->
                 val label = when ((data.visuals as HabitSnack).action) {
-                    SnackAction.AddToMonth -> ready?.let { stringResource(R.string.add_to_month, it.month.format(monthNameFormat)) }
+                    SnackAction.TrackInMonth -> ready?.let { stringResource(R.string.track_in_month, it.month.format(monthNameFormat)) }
                     SnackAction.Undo -> stringResource(R.string.undo)
                     null -> null
                 }
@@ -193,8 +195,8 @@ fun HabitsScreenContent(
                 HabitsUiState.LoadFailed -> LoadFailedMessage(onRetry)
                 is HabitsUiState.Ready -> Library(
                     state = state,
-                    onNewHabit = ::openNewHabit,
-                    onChooseHabits = onChooseHabits,
+                    onCreateHabit = ::openCreate,
+                    onTrackHabits = onTrackHabits,
                     onRename = ::openRename,
                     onArchive = { habit ->
                         if (onArchive(habit.id) == null) {
@@ -213,19 +215,17 @@ fun HabitsScreenContent(
     }
 
     if (ready == null) return
-    if (showNewHabit) {
-        NewHabitSheet(
+    if (showCreate) {
+        CreateHabitSheet(
             names = ready.names,
-            onCreate = { name -> (onCreate(name) as? CreateResult.Rejected)?.error },
+            month = ready.month,
+            onCreate = onCreate,
             onRestore = onRestoreFromSheet,
             onDismiss = {
-                showNewHabit = false
-                // Only now: while it is open the sheet hides the snackbar (004 R8).
-                onNewHabitClosed()?.let { (habit, restored) ->
-                    show(
-                        resources.getString(if (restored) R.string.restored else R.string.created, habit.name),
-                        SnackAction.AddToMonth,
-                    ) { onAddToMonth(habit.id) }
+                // Closing can be reported twice, such as by a tap outside the sheet while it is closing.
+                if (showCreate) {
+                    showCreate = false
+                    onCreateClosed(hadNoHabits)
                 }
             },
         )
@@ -252,8 +252,8 @@ fun HabitsScreenContent(
 @Composable
 private fun Library(
     state: HabitsUiState.Ready,
-    onNewHabit: () -> Unit,
-    onChooseHabits: () -> Unit,
+    onCreateHabit: () -> Unit,
+    onTrackHabits: () -> Unit,
     onRename: (String) -> Unit,
     onArchive: (Habit) -> Unit,
     onDelete: (Habit) -> Unit,
@@ -267,12 +267,12 @@ private fun Library(
         if (state.saveFailed) SaveFailedBanner()
         LazyColumn(
             Modifier.fillMaxSize(),
-            // Room under the last row so the New habit button never covers it.
+            // Room under the last row so the Create habit button never covers it.
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 104.dp),
         ) {
             when {
-                state.rows.isEmpty() -> item(key = "empty") { EmptyLibrary(onNewHabit) }
-                state.monthIsEmpty -> item(key = "month empty") { MonthStillEmpty(monthName, onChooseHabits) }
+                state.rows.isEmpty() -> item(key = "empty") { EmptyLibrary(onCreateHabit) }
+                state.monthIsEmpty -> item(key = "month empty") { TrackHabitsButton(monthName, onTrackHabits) }
                 else -> item(key = "hint") {
                     Text(
                         stringResource(R.string.library_hint),
@@ -320,7 +320,7 @@ private fun Library(
 
 /** First launch: what used to be the one-time starter screen (003 R1, R7). */
 @Composable
-private fun EmptyLibrary(onNewHabit: () -> Unit) {
+private fun EmptyLibrary(onCreateHabit: () -> Unit) {
     Column(
         Modifier.padding(start = 8.dp, end = 8.dp, top = 72.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -337,7 +337,7 @@ private fun EmptyLibrary(onNewHabit: () -> Unit) {
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(onNewHabit, Modifier.fillMaxWidth().padding(top = 20.dp).heightIn(min = 52.dp)) {
+        Button(onCreateHabit, Modifier.fillMaxWidth().padding(top = 20.dp).heightIn(min = 52.dp)) {
             Icon(Icons.Default.Add, contentDescription = null, Modifier.size(20.dp))
             Text(stringResource(R.string.create_first_habit), Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
         }
@@ -357,36 +357,32 @@ private fun DecorativeWeek() {
     }
 }
 
-/** The library has habits, the month has none: the next step (003 R12). */
+/** There are habits, but none is tracked this month: the next step, where the hint is otherwise (005 R1). */
 @Composable
-private fun MonthStillEmpty(monthName: String, onChooseHabits: () -> Unit) {
-    Column(
-        Modifier
-            .padding(bottom = 16.dp)
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(20.dp))
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+private fun TrackHabitsButton(monthName: String, onClick: () -> Unit) {
+    Button(
+        onClick,
+        Modifier.padding(bottom = 16.dp).fillMaxWidth().heightIn(min = 48.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
     ) {
-        val color = MaterialTheme.colorScheme.onPrimaryContainer
+        Icon(painterResource(R.drawable.ic_tune), contentDescription = null, Modifier.size(20.dp))
         Text(
-            stringResource(R.string.month_still_empty_title, monthName),
-            Modifier.semantics { heading() },
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = color,
+            stringResource(R.string.track_habits_for, monthName),
+            Modifier.padding(start = 8.dp),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
         )
-        Text(stringResource(R.string.month_still_empty_body), style = MaterialTheme.typography.bodyMedium, color = color)
-        Button(onChooseHabits, Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.choose_habits_for, monthName), fontWeight = FontWeight.SemiBold)
-        }
     }
 }
 
-/** Rename, and Archive for a habit that is [used] or Delete for one that never was (004 R9). */
+/** Rename, and Archive for a habit that is [used] or Delete for one that never was (005 R12). */
 @Composable
 private fun RowMenu(row: HabitRow, monthName: String, used: Boolean, onRename: () -> Unit, onRemove: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val blocked = used && row.inUse
     Box {
         IconButton(onClick = { open = true }) {
             Icon(
@@ -401,7 +397,7 @@ private fun RowMenu(row: HabitRow, monthName: String, used: Boolean, onRename: (
                 text = {
                     Column {
                         Text(stringResource(if (used) R.string.archive else R.string.delete))
-                        if (row.inUse) {
+                        if (blocked) {
                             // Readable although the item is disabled: it says what to do first (003 R14).
                             Text(
                                 stringResource(R.string.remove_first, monthName),
@@ -411,7 +407,7 @@ private fun RowMenu(row: HabitRow, monthName: String, used: Boolean, onRename: (
                         }
                     }
                 },
-                enabled = !row.inUse,
+                enabled = !blocked,
                 onClick = { open = false; onRemove() },
             )
         }

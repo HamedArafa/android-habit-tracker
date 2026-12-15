@@ -5,6 +5,7 @@ import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
+import com.example.habittracker.domain.Outcome
 import com.example.habittracker.domain.TrackerData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,7 +63,7 @@ class HabitsViewModelTest {
     private fun HabitsViewModel.ready() = uiState.value as HabitsUiState.Ready
     private fun HabitsViewModel.row(id: String) = ready().rows.single { it.habit.id == id }
     private fun HabitsViewModel.order() = ready().rows.map { it.habit.id }
-    private fun HabitsViewModel.create(name: String) = (createHabit(name) as CreateResult.Created).habit
+    private fun HabitsViewModel.create(name: String, track: Boolean = false) = (createHabit(name, track) as CreateResult.Created).habit
     private val creationOrder = listOf("water", "read", "walk", "med", "stretch")
 
     private fun TestScope.opened(data: TrackerData = canvas, clock: MutableClock = MutableClock(dec13)): HabitsViewModel {
@@ -84,34 +85,97 @@ class HabitsViewModelTest {
         assertEquals(HabitStatus.OffKept(10), vm.row("read").status)
     }
 
-    @Test fun `003 AC3 AC4 - creating adds to the library only and the shortcut adds it to the month`() = runTest {
-        val vm = opened()
-        val yoga = vm.create(" Yoga ")
+    // Replaces 003 AC3 and AC4: creating can track at once.
+    @Test fun `005 AC1 - creating with the checkbox ticked adds the habit as the month's last column`() = runTest {
+        val store = MemoryStore(canvas)
+        val vm = vm(HabitRepository(store, backgroundScope), MutableClock(dec13)); runCurrent()
+        val yoga = Habit("id1", "Yoga")
+        assertEquals(CreateResult.Created(yoga, trackedIn = dec), vm.createHabit(" Yoga ", track = true))
         runCurrent()
-        assertEquals(Habit("id1", "Yoga"), yoga)
         assertEquals(creationOrder + "id1", vm.order())
+        assertEquals(HabitStatus.Tracking(0, 13), vm.row("id1").status)
+        assertEquals(listOf("water", "read", "walk", "id1"), store.data.linkedIds(dec))
+        assertEquals(canvas.links - dec, store.data.links - dec)
+    }
+
+    @Test fun `005 AC2 - creating with the checkbox not ticked changes no month`() = runTest {
+        val store = MemoryStore(canvas)
+        val vm = vm(HabitRepository(store, backgroundScope), MutableClock(dec13)); runCurrent()
+        assertEquals(CreateResult.Created(Habit("id1", "Yoga"), trackedIn = null), vm.createHabit("Yoga", track = false))
+        runCurrent()
         assertEquals(HabitStatus.NeverTracked, vm.row("id1").status)
+        assertEquals(canvas.links, store.data.links)
         assertNull(vm.addToCurrentMonth("id1")); runCurrent()
         assertEquals(HabitStatus.Tracking(0, 13), vm.row("id1").status)
     }
 
-    @Test fun `the add shortcut uses the month that is current when tapped`() = runTest {
-        val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
-        val vm = opened(clock = clock)
-        val yoga = vm.create("Yoga")
-        clock.set(LocalDate.of(2027, 1, 1), hour = 0)
-        assertNull(vm.addToCurrentMonth(yoga.id))
-        advanceTimeBy(1_500)
-        assertEquals(YearMonth.of(2027, 1), vm.ready().month)
-        assertEquals(HabitStatus.Tracking(0, 1), vm.row(yoga.id).status)
+    @Test fun `005 R2 - a refused name changes nothing, also with the checkbox ticked`() = runTest {
+        val store = MemoryStore(canvas)
+        val vm = vm(HabitRepository(store, backgroundScope), MutableClock(dec13)); runCurrent()
+        assertEquals(CreateResult.Rejected(HabitError.DuplicateName), vm.createHabit("READ", track = true))
+        assertEquals(CreateResult.Rejected(HabitError.BlankName), vm.createHabit(" ", track = true))
+        runCurrent()
+        assertEquals(canvas, store.data)
     }
 
-    @Test fun `003 AC8 - the month is empty card shows until a habit is added`() = runTest {
+    @Test fun `005 AC5 - restoring in the sheet with the checkbox ticked tracks it with its checkmarks`() = runTest {
+        val yoga = Habit("yoga", "Yoga", archived = true)
+        val data = canvas.copy(
+            habits = canvas.habits + yoga,
+            completions = canvas.completions + (1..3).map { Completion(dec.atDay(it), "yoga") },
+        )
+        val restored = yoga.copy(archived = false)
+        val vm = opened(data)
+        assertEquals(CreateResult.Created(restored, trackedIn = dec), vm.restoreFromSheet("yoga", track = true))
+        runCurrent()
+        assertEquals(HabitStatus.Tracking(3, 13), vm.row("yoga").status)
+
+        val vm2 = opened(data)
+        assertEquals(CreateResult.Created(restored, trackedIn = null), vm2.restoreFromSheet("yoga", track = false))
+        runCurrent()
+        assertFalse(vm2.row("yoga").inUse)
+        assertEquals(CreateResult.Rejected(HabitError.UnknownHabit), vm2.restoreFromSheet("yoga", track = true)) // a second tap
+    }
+
+    @Test fun `005 R2 - the month is the one that is current when Create or Track in is tapped`() = runTest {
+        val jan = YearMonth.of(2027, 1)
+        val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
+        val vm = opened(clock = clock)
+        val run = vm.create("Run")
+        clock.set(LocalDate.of(2027, 1, 1), hour = 0)
+        assertEquals(CreateResult.Created(Habit("id2", "Yoga"), trackedIn = jan), vm.createHabit("Yoga", track = true))
+        assertNull(vm.addToCurrentMonth(run.id))
+        advanceTimeBy(1_500)
+        assertEquals(jan, vm.ready().month)
+        assertEquals(HabitStatus.Tracking(0, 1), vm.row("id2").status)
+        assertEquals(HabitStatus.Tracking(0, 1), vm.row(run.id).status)
+    }
+
+    // Replaces 003 AC8, which was about the card.
+    @Test fun `005 AC7 - the button shows while habits exist and none is tracked this month`() = runTest {
         val vm = opened(TrackerData(habits = listOf(water, read)))
         assertTrue(vm.ready().monthIsEmpty)
         vm.addToCurrentMonth("water"); runCurrent()
         assertFalse(vm.ready().monthIsEmpty)
-        assertFalse(opened(TrackerData()).ready().monthIsEmpty) // nothing to choose from yet
+        assertFalse(opened(TrackerData()).ready().monthIsEmpty) // the first launch view instead
+    }
+
+    @Test fun `005 AC8 - the button depends on tracking, not on checkmarks`() = runTest {
+        val ticked = setOf(Completion(dec.atDay(2), "water"))
+        // Tracking Water was stopped: its checkmark is kept, the month tracks nothing.
+        assertTrue(opened(TrackerData(listOf(water), mapOf(dec to emptyList()), ticked)).ready().monthIsEmpty)
+        // Tracked and never ticked.
+        assertFalse(opened(TrackerData(listOf(water), mapOf(dec to listOf("water")))).ready().monthIsEmpty)
+    }
+
+    @Test fun `005 AC17 - closing the sheet opens Month only for a new user who tracks something`() = runTest {
+        val vm = opened(TrackerData())
+        assertFalse(vm.opensMonthAfterCreating(hadNoHabits = true)) // closed without creating
+        vm.create("Run", track = false)
+        assertFalse(vm.opensMonthAfterCreating(hadNoHabits = true)) // nothing to tick in Month
+        vm.create("Water", track = true)
+        assertTrue(vm.opensMonthAfterCreating(hadNoHabits = true))
+        assertFalse(vm.opensMonthAfterCreating(hadNoHabits = false))
     }
 
     @Test fun `002 AC10 - rename applies and refuses taken names`() = runTest {
@@ -149,7 +213,7 @@ class HabitsViewModelTest {
     @Test fun `003 AC18 - an archived name can't be created and is offered for restoring`() = runTest {
         val vm = opened()
         vm.archiveHabit("med"); runCurrent()
-        assertEquals(CreateResult.Rejected(HabitError.DuplicateName), vm.createHabit("meditate "))
+        assertEquals(CreateResult.Rejected(HabitError.DuplicateName), vm.createHabit("meditate ", track = true))
         assertEquals("med", HabitRules.nameProblem(vm.ready().names, "meditate ")?.existing?.id)
         assertNull(vm.restoreHabit("med")); runCurrent()
         assertEquals(creationOrder, vm.order())
@@ -169,54 +233,37 @@ class HabitsViewModelTest {
         assertEquals(listOf("r1", "read"), vm.order())
     }
 
-    @Test fun `004 AC4 - the snackbar after the sheet closes is about the last habit added`() = runTest {
+    @Test fun `005 AC18 AC19 - Delete is offered and works for a tracked habit until it is ticked`() = runTest {
         val vm = opened()
-        assertNull(vm.newHabitSheetClosed()) // nothing added
-        vm.create("Run"); val yoga = vm.create("Yoga")
-        assertEquals(Added(yoga, restored = false), vm.newHabitSheetClosed())
-        assertNull(vm.newHabitSheetClosed()) // only once
-        assertNull(vm.addToCurrentMonth(yoga.id)); runCurrent()
+        val yoga = vm.create("Yoga", track = true); runCurrent()
+        assertFalse(yoga.id in vm.ready().usedIds)
+        assertTrue("med" in vm.ready().usedIds)
+        assertNull(vm.deleteHabit("med")) // ticked in October
+        assertNull(vm.deleteHabit("read")) // ticked and tracked
+
+        val deleted = vm.deleteHabit(yoga.id)!!
+        runCurrent()
+        assertEquals(creationOrder, vm.order())
+        assertTrue(vm.ready().archived.isEmpty())
+        assertNull(HabitRules.nameProblem(vm.ready().names, "Yoga"))
+        assertNull(vm.undoDelete(deleted)); runCurrent()
+        assertEquals(creationOrder + yoga.id, vm.order())
         assertTrue(vm.row(yoga.id).inUse)
     }
 
-    @Test fun `004 AC4 - with an empty month there is only the card`() = runTest {
-        val vm = opened(TrackerData(habits = listOf(water)))
-        vm.create("Run"); runCurrent()
-        assertNull(vm.newHabitSheetClosed())
-        assertTrue(vm.ready().monthIsEmpty)
-    }
-
-    @Test fun `004 R8 - a habit restored in the sheet counts as added, one restored outside it doesn't`() = runTest {
-        val vm = opened()
-        vm.archiveHabit("med"); vm.restoreHabit("med")
-        assertNull(vm.newHabitSheetClosed())
-        vm.archiveHabit("med"); runCurrent()
-        assertNull(vm.restoreFromSheet(meditate.copy(archived = true)))
-        assertEquals(Added(meditate, restored = true), vm.newHabitSheetClosed())
+    @Test fun `005 R12 - whether a habit can be deleted is decided when Delete is tapped`() = runTest {
+        val repository = HabitRepository(MemoryStore(canvas), backgroundScope)
+        val vm = vm(repository, MutableClock(dec13)); runCurrent()
+        assertFalse("stretch" in vm.ready().usedIds) // the menu says Delete
+        repository.apply { Outcome.Ok(it.copy(completions = it.completions + Completion(dec.atDay(13), "stretch"))) }
+        assertNull(vm.deleteHabit("stretch"))
         runCurrent()
         assertEquals(creationOrder, vm.order())
     }
 
-    @Test fun `004 AC5 AC7 - a never ticked habit is deleted with undo, unless it is in use`() = runTest {
-        val vm = opened()
-        assertFalse("stretch" in vm.ready().usedIds)
-        assertTrue("med" in vm.ready().usedIds)
-        assertNull(vm.deleteHabit("med"))
-        vm.addToCurrentMonth("stretch")
-        assertNull(vm.deleteHabit("stretch")) // in use
-        val vm2 = opened()
-        val deleted = vm2.deleteHabit("stretch")!!
-        runCurrent()
-        assertEquals(creationOrder - "stretch", vm2.order())
-        assertTrue(vm2.ready().archived.isEmpty())
-        assertNull(HabitRules.nameProblem(vm2.ready().names, "Stretch"))
-        assertNull(vm2.undoDelete(deleted)); runCurrent()
-        assertEquals(creationOrder, vm2.order())
-    }
-
     @Test fun `editing while data is still loading is rejected`() = runTest {
         val vm = vm(canvas, MutableClock(dec13))
-        assertEquals(CreateResult.Rejected(HabitError.NotReady), vm.createHabit("Run"))
+        assertEquals(CreateResult.Rejected(HabitError.NotReady), vm.createHabit("Run", track = true))
         assertEquals(HabitError.NotReady, vm.archiveHabit("med"))
     }
 }

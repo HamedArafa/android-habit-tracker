@@ -201,7 +201,7 @@ private fun Sections(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            item(key = "in month") { SectionTitle(stringResource(R.string.section_in_month, monthName)) }
+            item(key = "in month") { SectionTitle(stringResource(R.string.section_tracked, monthName)) }
             if (state.linked.isEmpty()) {
                 item(key = "month empty") { EmptySection(stringResource(R.string.section_month_empty)) }
             }
@@ -210,19 +210,19 @@ private fun Sections(
                     HabitRowLayout(row.habit.name, row.status.monthText(state.currentMonth)) {
                         MoveButton(
                             painterResource(R.drawable.ic_remove),
-                            stringResource(R.string.remove_habit_from, row.habit.name, monthName),
+                            stringResource(R.string.stop_tracking_habit_in, row.habit.name, monthName),
                             filled = false,
                             enabled = row.status !is HabitStatus.Ticked, // its subtitle says why (004 R12)
                         ) { guarded { onUnlink(row.habit.id) } }
                     }
                 }
             }
-            item(key = "library") { SectionTitle(stringResource(R.string.section_library)) }
+            item(key = "library") { SectionTitle(stringResource(R.string.section_not_tracked)) }
             if (state.library.isEmpty()) {
                 item(key = "library empty") {
                     EmptySection(
                         if (state.linked.isEmpty()) stringResource(R.string.section_no_habits)
-                        else stringResource(R.string.section_library_empty, monthName),
+                        else stringResource(R.string.section_all_tracked, monthName),
                     )
                 }
             }
@@ -231,7 +231,7 @@ private fun Sections(
                     HabitRowLayout(row.habit.name, row.status.monthText(state.currentMonth)) {
                         MoveButton(
                             rememberVectorPainter(Icons.Default.Add),
-                            stringResource(R.string.add_habit_to, row.habit.name, monthName),
+                            stringResource(R.string.track_habit_in, row.habit.name, monthName),
                             filled = true,
                         ) { guarded { onLink(row.habit.id) } }
                     }

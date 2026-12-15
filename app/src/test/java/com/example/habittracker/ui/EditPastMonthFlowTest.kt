@@ -58,7 +58,7 @@ class EditPastMonthFlowTest {
         fun monthState() = month.uiState.value as MonthUiState.Ready
 
         onScreen(month.uiState) { month.previousMonth(); month.startEditing() }
-        onScreen(habits.uiState) { assertTrue(habits.createHabit("Run") is CreateResult.Created) }
+        onScreen(habits.uiState) { assertTrue(habits.createHabit("Run", track = false) is CreateResult.Created) }
         onScreen(monthHabits.uiState) {
             assertEquals(nov, (monthHabits.uiState.value as MonthHabitsUiState.Ready).month)
             assertNull(monthHabits.link("run"))

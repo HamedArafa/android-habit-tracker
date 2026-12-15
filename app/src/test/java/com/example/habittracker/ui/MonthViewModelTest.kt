@@ -315,4 +315,79 @@ class MonthViewModelTest {
         assertEquals(Screen.Habits, startScreen(TrackerData(habits = listOf(quran.copy(archived = true)))))
         assertEquals(Screen.Month, startScreen(TrackerData(habits = listOf(quran))))
     }
+
+    // ---- completion percentages (005 R6, R9, R10) --------------------------------------------
+
+    private val nov = YearMonth.of(2026, 11)
+
+    /** Quran ticked on [quranDays] and DDIA on [ddiaDays] of [month], which tracks both. */
+    private fun ticked(month: YearMonth, quranDays: Iterable<Int>, ddiaDays: Iterable<Int> = emptyList()) = TrackerData(
+        habits = listOf(quran, ddia),
+        links = mapOf(month to listOf("quran", "ddia")),
+        completions = (quranDays.map { Completion(month.atDay(it), "quran") } + ddiaDays.map { Completion(month.atDay(it), "ddia") }).toSet(),
+    )
+
+    private fun TestScope.completionOn(day: LocalDate, data: TrackerData): Map<String, Int>? {
+        val vm = vm(data, MutableClock(day))
+        runCurrent()
+        return vm.ready().completion
+    }
+
+    @Test fun `005 AC11 - the percentage counts finished days and ticking today doesn't change it`() = runTest {
+        val vm = vm(ticked(dec, listOf(3, 9), listOf(1, 2, 5, 8, 14)), MutableClock(dec.atDay(15)))
+        runCurrent()
+        assertEquals(mapOf("quran" to 14, "ddia" to 36), vm.ready().completion)
+        vm.setCompleted(dec.atDay(15), "quran", true); runCurrent()
+        assertEquals(setOf("quran"), vm.ready().todayDone)
+        assertEquals(mapOf("quran" to 14, "ddia" to 36), vm.ready().completion)
+    }
+
+    @Test fun `005 AC11 - today counts once it is yesterday`() = runTest {
+        val clock = MutableClock(dec.atDay(15), hour = 23)
+        val vm = vm(ticked(dec, listOf(3, 9, 15)), clock)
+        runCurrent()
+        assertEquals(14, vm.ready().completion!!["quran"]) // 2 of 14
+        clock.set(dec.atDay(16), hour = 0)
+        advanceTimeBy(1_500)
+        assertEquals(20, vm.ready().completion!!["quran"]) // 3 of 15
+    }
+
+    @Test fun `005 AC12 - a past month counts all its days`() = runTest {
+        fun TestScope.november(data: TrackerData): Map<String, Int>? {
+            val vm = vm(data, MutableClock(dec.atDay(1)))
+            runCurrent(); vm.previousMonth(); runCurrent()
+            assertEquals(nov, vm.ready().month)
+            return vm.ready().completion
+        }
+        assertEquals(mapOf("quran" to 90, "ddia" to 0), november(ticked(nov, 1..27)))
+        assertEquals(mapOf("quran" to 100, "ddia" to 3), november(ticked(nov, 1..30, listOf(30))))
+    }
+
+    @Test fun `005 AC13 - there is no percentage on the 1st, and one from the 2nd`() = runTest {
+        assertNull(completionOn(dec.atDay(1), ticked(dec, emptyList())))
+        assertNull(completionOn(dec.atDay(1), ticked(dec, listOf(1))))
+        assertEquals(mapOf("quran" to 100, "ddia" to 0), completionOn(dec.atDay(2), ticked(dec, listOf(1))))
+    }
+
+    @Test fun `005 AC14 - editing a past month changes that habit's percentage at once`() = runTest {
+        val vm = vm(ticked(nov, 1..27, 1..3), MutableClock(dec.atDay(15)))
+        runCurrent(); vm.previousMonth(); vm.startEditing(); runCurrent()
+        assertEquals(mapOf("quran" to 90, "ddia" to 10), vm.ready().completion)
+        vm.setCompleted(nov.atDay(28), "quran", true); runCurrent()
+        assertEquals(mapOf("quran" to 93, "ddia" to 10), vm.ready().completion)
+        vm.setCompleted(nov.atDay(28), "quran", false); runCurrent()
+        assertEquals(mapOf("quran" to 90, "ddia" to 10), vm.ready().completion)
+    }
+
+    @Test fun `005 AC15 - a habit created later is still counted from the 1st`() = runTest {
+        assertEquals(7, completionOn(dec.atDay(15), ticked(dec, listOf(14)))!!["quran"])
+    }
+
+    @Test fun `005 R6 - days after a clock moved back don't count, and an archived column does`() = runTest {
+        assertEquals(50, completionOn(dec.atDay(3), ticked(dec, listOf(1, 3, 4, 20)))!!["quran"]) // 1 of 2
+        val archived = ticked(nov, 1..15).copy(habits = listOf(quran.copy(archived = true), ddia))
+        val vm = vm(archived, MutableClock(dec.atDay(15)))
+        runCurrent(); vm.previousMonth(); runCurrent()
+        assertEquals(50, vm.ready().completion!!["quran"])
+    }
 }

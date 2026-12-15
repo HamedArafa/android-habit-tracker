@@ -7,7 +7,7 @@ enum class HabitError {
     BlankName, NameTooLong, DuplicateName, UnknownHabit, NotReady,
     /** The day or the month can't be changed now (004 R4, R7). */
     NotEditable,
-    /** In the current month, so it can't be archived or deleted (003 R14, 004 R9). */
+    /** Tracked in the current month, so it can't be archived (003 R14). */
     InUse,
     /** It has checkmarks, so it can't be deleted, or removed from that past month (004 R9, R12). */
     HasCheckmarks,
@@ -18,6 +18,12 @@ enum class HabitError {
 sealed interface Outcome {
     data class Ok(val data: TrackerData) : Outcome
     data class Failed(val error: HabitError) : Outcome
+}
+
+/** Applies [next] to the result, so that two rules make one change: both happen, or neither. */
+inline fun Outcome.then(next: (TrackerData) -> Outcome): Outcome = when (this) {
+    is Outcome.Ok -> next(data)
+    is Outcome.Failed -> this
 }
 
 /** Why a name can't be used, and the habit it clashes with, if any (it may be archived, 003 R3). */
@@ -35,8 +41,8 @@ data class DeletedHabit(val habit: Habit, val index: Int, val columns: Map<YearM
  *    being edited; days still to come never can (004 R4, R7). Only a habit whose column the month shows
  *    can be ticked.
  *  - No rule removes a checkmark except unticking it: not unlinking, not archiving (002 R5, 003 R18).
- *  - A habit that isn't linked to the current month can be archived if it was ever ticked, and deleted
- *    if it never was (003 R14, 004 R9).
+ *  - A habit that was never ticked can always be deleted, and is never archived. One that was ticked can
+ *    be archived while it isn't linked to the current month, and is never deleted (003 R14, 005 R12).
  *  - Linking and unlinking apply to the current month, and to a past month while it is being edited. They
  *    never change another month (004 R6, R11).
  *  - Names are trimmed, 1–40 characters and unique ignoring case, archived habits included (003 R3).
@@ -85,7 +91,7 @@ object HabitRules {
     fun canTick(habit: Habit, month: YearMonth, current: YearMonth, editing: YearMonth?): Boolean =
         !habit.archived || month < current || month == editing
 
-    /** Adds a habit to the library. It isn't linked to any month (003 R3, R4). */
+    /** Adds a habit to the library. It isn't linked to any month; [link] does that (003 R3, 005 R2). */
     fun createHabit(data: TrackerData, id: String, name: String): Outcome {
         val clean = name.trim()
         nameProblem(data.habits, clean)?.let { return Outcome.Failed(it.error) }
@@ -114,13 +120,12 @@ object HabitRules {
     }
 
     /**
-     * Deletes a habit that was never ticked and isn't in the current month (004 R9). Its empty columns in
-     * other months go too. [locate] it first to be able to undo this.
+     * Deletes a habit that was never ticked, also while it is tracked (005 R12). Its empty columns go too,
+     * in every month. [locate] it first to be able to undo this.
      */
-    fun deleteHabit(data: TrackerData, today: LocalDate, id: String): Outcome {
+    fun deleteHabit(data: TrackerData, id: String): Outcome {
         if (data.libraryHabit(id) == null) return Outcome.Failed(HabitError.UnknownHabit)
         if (data.isUsed(id)) return Outcome.Failed(HabitError.HasCheckmarks)
-        if (data.isLinked(YearMonth.from(today), id)) return Outcome.Failed(HabitError.InUse)
         return Outcome.Ok(
             data.copy(habits = data.habits.filterNot { it.id == id }, links = data.links.mapValues { (_, ids) -> ids - id }),
         )

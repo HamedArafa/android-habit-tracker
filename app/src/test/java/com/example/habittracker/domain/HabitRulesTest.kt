@@ -336,7 +336,7 @@ class HabitRulesTest {
         val data = TrackerData(habits = listOf(stretch, quran), links = mapOf(dec to listOf("quran")))
         assertEquals(HabitError.NeverTicked, err(HabitRules.archiveHabit(data, today, "stretch")))
         val deleted = HabitRules.locate(data, "stretch")!!
-        val after = roundTrip(ok(HabitRules.deleteHabit(data, today, "stretch")))
+        val after = roundTrip(ok(HabitRules.deleteHabit(data, "stretch")))
         assertEquals(listOf(quran), after.habits)
         assertEquals(data, ok(HabitRules.undoDelete(after, deleted)))
         // The name is free again. Once it is taken, undo is refused instead of making a duplicate.
@@ -352,7 +352,7 @@ class HabitRulesTest {
             completions = setOf(Completion(nov.atDay(3), "quran")),
         )
         val deleted = HabitRules.locate(data, "walk")!!
-        val after = ok(HabitRules.deleteHabit(data, today, "walk"))
+        val after = ok(HabitRules.deleteHabit(data, "walk"))
         assertEquals(listOf(quran), after.columnsFor(oct, dec))
         assertEquals(listOf(quran, ddia), after.columnsFor(nov, dec))
         assertEquals(data.completions, after.completions)
@@ -362,27 +362,54 @@ class HabitRulesTest {
     @Test fun `004 AC6 - a habit with one checkmark in any month is archived and can't be deleted`() {
         for (month in listOf(sep, nov, dec)) {
             val data = TrackerData(habits = listOf(read), completions = setOf(Completion(month.atDay(2), "read")))
-            assertEquals(HabitError.HasCheckmarks, err(HabitRules.deleteHabit(data, today, "read")))
+            assertEquals(HabitError.HasCheckmarks, err(HabitRules.deleteHabit(data, "read")))
             assertTrue(HabitRules.archiveHabit(data, today, "read") is Outcome.Ok)
             // Unticked again, it is unused from then on.
             val unticked = data.copy(completions = emptySet())
-            assertTrue(HabitRules.deleteHabit(unticked, today, "read") is Outcome.Ok)
+            assertTrue(HabitRules.deleteHabit(unticked, "read") is Outcome.Ok)
         }
     }
 
-    @Test fun `004 AC7 - an unticked habit in the current month must be removed before it can be deleted`() {
-        assertEquals(HabitError.InUse, err(HabitRules.deleteHabit(withHabits, today, "quran")))
-        val inherited = TrackerData(habits = listOf(quran), links = mapOf(nov to listOf("quran")))
-        assertEquals(HabitError.InUse, err(HabitRules.deleteHabit(inherited, today, "quran")))
-        val removed = ok(HabitRules.unlink(withHabits, today, dec, "quran"))
-        assertEquals(listOf(ddia), ok(HabitRules.deleteHabit(removed, today, "quran")).habits)
+    // Replaces 004 AC7: being tracked in the current month no longer protects an unticked habit.
+    @Test fun `005 AC18 - an unticked habit tracked in two months is deleted from both and undo restores it`() {
+        val data = TrackerData(
+            habits = listOf(quran, walk, ddia),
+            links = mapOf(nov to listOf("walk", "quran"), dec to listOf("quran", "walk", "ddia")),
+            completions = setOf(Completion(dec.atDay(3), "quran")),
+        )
+        val deleted = HabitRules.locate(data, "walk")!!
+        val after = roundTrip(ok(HabitRules.deleteHabit(data, "walk")))
+        assertEquals(listOf(quran, ddia), after.habits)
+        assertEquals(listOf(quran), after.columnsFor(nov, dec))
+        assertEquals(listOf(quran, ddia), after.columnsFor(dec, dec))
+        assertEquals(data, roundTrip(ok(HabitRules.undoDelete(after, deleted))))
+    }
+
+    @Test fun `005 AC18 - deleting also works in a month that carries its habits over`() {
+        val inherited = TrackerData(habits = listOf(quran, walk), links = mapOf(nov to listOf("walk", "quran")))
+        val deleted = HabitRules.locate(inherited, "walk")!!
+        val after = ok(HabitRules.deleteHabit(inherited, "walk"))
+        assertEquals(listOf(quran), after.habitsFor(dec))
+        assertEquals(listOf(walk, quran), ok(HabitRules.undoDelete(after, deleted)).habitsFor(dec))
+    }
+
+    @Test fun `005 AC19 - one checkmark in any month means archive, after it is no longer tracked`() {
+        for (month in listOf(sep, nov, dec)) {
+            val tick = Completion(month.atDay(2), "walk")
+            val data = TrackerData(habits = listOf(walk), links = mapOf(dec to listOf("walk")), completions = setOf(tick))
+            assertEquals(HabitError.HasCheckmarks, err(HabitRules.deleteHabit(data, "walk")))
+            assertEquals(HabitError.InUse, err(HabitRules.archiveHabit(data, today, "walk")))
+            val stopped = ok(HabitRules.unlink(data, today, dec, "walk"))
+            assertTrue(HabitRules.archiveHabit(stopped, today, "walk") is Outcome.Ok)
+            assertEquals(emptyList<Habit>(), ok(HabitRules.deleteHabit(data.copy(completions = emptySet()), "walk")).habits)
+        }
     }
 
     @Test fun `a habit archived in v1_1 without checkmarks is restored before it can be deleted`() {
         val data = TrackerData(habits = listOf(stretch.copy(archived = true)))
-        assertEquals(HabitError.UnknownHabit, err(HabitRules.deleteHabit(data, today, "stretch")))
+        assertEquals(HabitError.UnknownHabit, err(HabitRules.deleteHabit(data, "stretch")))
         val restored = ok(HabitRules.restoreHabit(data, "stretch"))
-        assertEquals(emptyList<Habit>(), ok(HabitRules.deleteHabit(restored, today, "stretch")).habits)
+        assertEquals(emptyList<Habit>(), ok(HabitRules.deleteHabit(restored, "stretch")).habits)
     }
 
     @Test fun `003 AC12 - this month's checkmarks come back after removing archiving restoring and adding`() {

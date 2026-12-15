@@ -8,7 +8,9 @@ import com.example.habittracker.domain.DeletedHabit
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
+import com.example.habittracker.domain.Outcome
 import com.example.habittracker.domain.TrackerData
+import com.example.habittracker.domain.then
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,29 +24,27 @@ sealed interface HabitsUiState {
     data object Loading : HabitsUiState
     data object LoadFailed : HabitsUiState
     data class Ready(
-        /** The current month, for subtitles and for "Add to <month>". The library itself has no month. */
+        /** The current month, for subtitles and for "Track in <month>". The library itself has no month. */
         val month: YearMonth,
         /** Every library habit, in creation order, so rows never move (003 R5). */
         val rows: List<HabitRow>,
         val archived: List<HabitRow>,
         /** Every habit, for checking names; see [HabitRules.nameProblem]. */
         val names: List<Habit>,
-        /** Habits with a checkmark in any month: these are archived, the others deleted (004 R9). */
+        /** Habits with a checkmark in any month: these are archived, the others deleted (005 R12). */
         val usedIds: Set<String>,
         val saveFailed: Boolean,
     ) : HabitsUiState {
-        /** The library has habits but the current month has none (003 R12). */
+        /** There are habits, but none is tracked in the current month (005 R3). */
         val monthIsEmpty: Boolean get() = rows.isNotEmpty() && rows.none { it.inUse }
     }
 }
 
 sealed interface CreateResult {
-    data class Created(val habit: Habit) : CreateResult
+    /** Created, or restored. [trackedIn] is the month that tracks it now, or null if that wasn't asked for. */
+    data class Created(val habit: Habit, val trackedIn: YearMonth?) : CreateResult
     data class Rejected(val error: HabitError) : CreateResult
 }
-
-/** The habit last added with the New habit sheet, for the snackbar after it closes (004 R8). */
-data class Added(val habit: Habit, val restored: Boolean)
 
 /** The Habits screen: the library. Creating, renaming, archiving, deleting and restoring happen only here (003 R6). */
 class HabitsViewModel(
@@ -68,32 +68,38 @@ class HabitsViewModel(
 
     private fun today() = LocalDate.now(clock)
 
-    private var lastAdded: Added? = null
-
-    /** Adds a habit to the library only; see [addToCurrentMonth] for the snackbar's shortcut (003 R4, R11). */
-    fun createHabit(name: String): CreateResult {
+    /**
+     * Creates a habit and, if [track] is set, also tracks it in the month that is current right now
+     * (005 R2). It is one change, so the habit is never saved without its tracking.
+     */
+    fun createHabit(name: String, track: Boolean): CreateResult {
         val id = idGenerator()
-        val error = repository.apply { HabitRules.createHabit(it, id, name) }
-        if (error != null) return CreateResult.Rejected(error)
-        val habit = Habit(id, name.trim())
-        lastAdded = Added(habit, restored = false)
-        return CreateResult.Created(habit)
+        return add(id, track) { HabitRules.createHabit(it, id, name) }
     }
 
-    /** Restore in the New habit sheet (003 R17). */
-    fun restoreFromSheet(habit: Habit): HabitError? = restoreHabit(habit.id).also { error ->
-        if (error == null) lastAdded = Added(habit.copy(archived = false), restored = true)
+    /** Restore in the Create habit sheet, where the checkbox counts too (003 R17, 005 R7). */
+    fun restoreFromSheet(id: String, track: Boolean): CreateResult = add(id, track) { HabitRules.restoreHabit(it, id) }
+
+    private fun add(id: String, track: Boolean, rule: (TrackerData) -> Outcome): CreateResult {
+        val today = today()
+        val month = YearMonth.from(today)
+        var habit: Habit? = null
+        val error = repository.apply { data ->
+            rule(data)
+                .then { if (track) HabitRules.link(it, today, month, id) else Outcome.Ok(it) }
+                .also { if (it is Outcome.Ok) habit = it.data.habit(id) }
+        }
+        return if (error != null) CreateResult.Rejected(error)
+        else CreateResult.Created(checkNotNull(habit), month.takeIf { track })
     }
 
     /**
-     * Call when the New habit sheet has closed. Returns the habit its snackbar is about: the last one
-     * added. Null if none was, or if the current month is empty, because then the card shows (004 R8).
+     * Whether the app goes to Month now that the Create habit sheet has closed: a new user, who had no
+     * habits when it opened, and who now has something to tick there (005 R11).
      */
-    fun newHabitSheetClosed(): Added? {
-        val added = lastAdded
-        lastAdded = null
-        val data = (repository.state.value as? RepositoryState.Loaded)?.data ?: return null
-        return added?.takeIf { data.habitsFor(YearMonth.from(today())).any { !it.archived } }
+    fun opensMonthAfterCreating(hadNoHabits: Boolean): Boolean {
+        val data = (repository.state.value as? RepositoryState.Loaded)?.data ?: return false
+        return hadNoHabits && data.habitsFor(YearMonth.from(today())).any { !it.archived }
     }
 
     fun renameHabit(id: String, name: String): HabitError? =
@@ -105,13 +111,12 @@ class HabitsViewModel(
         return repository.apply { HabitRules.archiveHabit(it, today, id) }
     }
 
-    /** Returns what Undo needs, or null if the rules refused it: it was ticked or is in use (004 R9). */
+    /** Returns what Undo needs, or null if the rules refused it because it was ticked (005 R12). */
     fun deleteHabit(id: String): DeletedHabit? {
-        val today = today()
         var deleted: DeletedHabit? = null
         val error = repository.apply { data ->
             deleted = HabitRules.locate(data, id)
-            HabitRules.deleteHabit(data, today, id)
+            HabitRules.deleteHabit(data, id)
         }
         return deleted.takeIf { error == null }
     }
@@ -122,7 +127,7 @@ class HabitsViewModel(
     fun restoreHabit(id: String, newName: String? = null): HabitError? =
         repository.apply { HabitRules.restoreHabit(it, id, newName) }
 
-    /** Links to the month that is current when tapped, not when the snackbar was shown (003 R11). */
+    /** Tracks it in the month that is current when tapped, not when the snackbar was shown (003 R11). */
     fun addToCurrentMonth(id: String): HabitError? {
         val today = today()
         return repository.apply { HabitRules.link(it, today, YearMonth.from(today), id) }
@@ -134,7 +139,7 @@ class HabitsViewModel(
         val month = YearMonth.from(today)
         fun row(habit: Habit) = HabitRow(habit, data.statusOf(habit.id, today))
         // Older data can hold several archived habits with one name: the most recently tracked is
-        // offered first in the New habit sheet.
+        // offered first in the Create habit sheet.
         val archivedByRecency = data.archived.sortedByDescending {
             data.lastTrackedBefore(month.plusMonths(1), it.id) ?: YearMonth.of(0, 1)
         }

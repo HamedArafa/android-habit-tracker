@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.habittracker.R
 import com.example.habittracker.domain.Habit
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -80,6 +81,7 @@ private val MinDateColumnWidth = 76.dp
 private val DatePadding = 8.dp
 private val MinHabitColumnWidth = 72.dp
 private val DateFontSize = 14.sp
+private val HeaderLineHeight = 15.sp
 private val MinTileHeight = 40.dp
 private val TileLineHeight = 16.sp
 private val monthTitleFormat = DateTimeFormatter.ofPattern("MMMM yyyy")
@@ -157,7 +159,7 @@ private fun EmptyMonth(state: MonthUiState.Ready, onClick: () -> Unit) {
         Button(onClick, Modifier.heightIn(min = 48.dp)) {
             Text(
                 if (state.libraryIsEmpty) stringResource(R.string.create_first_habit)
-                else stringResource(R.string.choose_habits_for, monthName),
+                else stringResource(R.string.track_habits_for, monthName),
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -171,7 +173,7 @@ private fun EmptyPastMonth(state: MonthUiState.Ready, onChooseHabits: () -> Unit
         if (state.isEditing) {
             Button(onChooseHabits, Modifier.heightIn(min = 48.dp)) {
                 Text(
-                    stringResource(R.string.choose_habits_for, state.month.format(monthNameFormat)),
+                    stringResource(R.string.track_habits_for, state.month.format(monthNameFormat)),
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -262,7 +264,7 @@ private fun MonthHeader(
                 IconButton(onClick = onChooseHabits) {
                     Icon(
                         painterResource(R.drawable.ic_tune),
-                        stringResource(R.string.choose_habits_for, month.format(monthNameFormat)),
+                        stringResource(R.string.track_habits_for, month.format(monthNameFormat)),
                     )
                 }
             }
@@ -407,7 +409,7 @@ private fun TodayTile(habit: Habit, checked: Boolean, height: Dp, modifier: Modi
     }
 }
 
-// ---- Month grid (001 R10–R15) -----------------------------------------------------------------
+// ---- Month grid (001 R10–R15, 005 R6) -----------------------------------------------------------------
 
 /**
  * Fixed date column at the start + habit columns that share one horizontal scroll state, so the
@@ -438,24 +440,17 @@ private fun HabitGrid(state: MonthUiState.Ready, onToggle: (LocalDate, String, B
                     Text(
                         stringResource(R.string.date_header),
                         fontSize = 13.sp,
+                        lineHeight = HeaderLineHeight,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
                 habits = state.habits,
                 columnWidth = columnWidth,
-                modifier = Modifier.heightIn(min = 36.dp).padding(vertical = 6.dp),
-            ) { habit ->
-                Text(
-                    habit.name,
-                    textAlign = TextAlign.Center,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
+                modifier = Modifier.heightIn(min = 52.dp).padding(bottom = 6.dp),
+                // So the percentages are on one line, whether a name takes one line or two (005 R9).
+                verticalAlignment = Alignment.Bottom,
+            ) { habit -> HabitHeader(habit.name, state.completion?.getValue(habit.id)) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -491,6 +486,38 @@ private fun HabitGrid(state: MonthUiState.Ready, onToggle: (LocalDate, String, B
     }
 }
 
+/** A column's habit and its completion: a number that informs, without judging it by colour (005 R9). */
+@Composable
+private fun HabitHeader(name: String, percentage: Int?) {
+    // Each language writes the percent sign and the digits its own way.
+    val text = percentage?.let { NumberFormat.getPercentInstance().format(it / 100.0) }
+    val description = if (text != null) stringResource(R.string.completion_description, name, text)
+    else stringResource(R.string.no_completion_description, name)
+    Column(
+        Modifier.padding(horizontal = 4.dp).clearAndSetSemantics { contentDescription = description },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            name,
+            textAlign = TextAlign.Center,
+            fontSize = 13.sp,
+            lineHeight = HeaderLineHeight,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text ?: stringResource(R.string.no_percentage),
+            fontSize = 12.sp,
+            lineHeight = HeaderLineHeight,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /** Wide enough for the longest date of the month, in any language and at any font size. */
 @Composable
 private fun dateColumnWidth(days: List<DayRow>): Dp {
@@ -513,13 +540,14 @@ private fun GridRow(
     habits: List<Habit>,
     columnWidth: Dp,
     modifier: Modifier = Modifier,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     cell: @Composable (Habit) -> Unit,
 ) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = verticalAlignment) {
         Box(Modifier.width(dateColumnWidth).padding(start = DatePadding), contentAlignment = Alignment.CenterStart) {
             dateCell()
         }
-        Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = verticalAlignment) {
             habits.forEach { habit ->
                 Box(Modifier.width(columnWidth), contentAlignment = Alignment.Center) { cell(habit) }
             }
