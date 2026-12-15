@@ -4,6 +4,7 @@ import com.example.habittracker.data.HabitRepository
 import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
+import com.example.habittracker.domain.HabitRules
 import com.example.habittracker.domain.TrackerData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -60,6 +62,7 @@ class HabitsViewModelTest {
     private fun HabitsViewModel.ready() = uiState.value as HabitsUiState.Ready
     private fun HabitsViewModel.row(id: String) = ready().rows.single { it.habit.id == id }
     private fun HabitsViewModel.order() = ready().rows.map { it.habit.id }
+    private fun HabitsViewModel.create(name: String) = (createHabit(name) as CreateResult.Created).habit
     private val creationOrder = listOf("water", "read", "walk", "med", "stretch")
 
     private fun TestScope.opened(data: TrackerData = canvas, clock: MutableClock = MutableClock(dec13)): HabitsViewModel {
@@ -68,143 +71,107 @@ class HabitsViewModelTest {
         return vm
     }
 
-    @Test fun `002 R15 - every library habit is listed once in creation order with its state`() = runTest {
+    @Test fun `003 AC2 - every library habit is listed in creation order with when it was last used`() = runTest {
         val vm = opened()
-        val ready = vm.ready()
         assertEquals(creationOrder, vm.order())
-        assertEquals(3, ready.linkedCount)
-        assertEquals(HabitStatus.Tracking(12, 13), vm.row("water").status)
-        assertEquals(HabitStatus.Tracking(2, 13), vm.row("walk").status)
+        assertTrue(vm.row("water").inUse)
         assertEquals(HabitStatus.LastTracked(oct), vm.row("med").status)
         assertEquals(HabitStatus.NeverTracked, vm.row("stretch").status)
     }
 
-    @Test fun `002 AC13 R16 - rows stay in creation order across toggles and reopening`() = runTest {
-        val repo = HabitRepository(MemoryStore(canvas), backgroundScope)
-        val clock = MutableClock(dec13)
-        val vm = vm(repo, clock)
-        runCurrent()
-        vm.unlink("read")
-        vm.link("stretch")
-        vm.link("med")
-        runCurrent()
-        assertEquals(creationOrder, vm.order())
-        assertEquals(false, vm.row("read").linked)
-        assertEquals(true, vm.row("med").linked)
-        assertEquals(4, vm.ready().linkedCount)
+    @Test fun `003 AC26 - a habit removed this month shows its kept checkmarks, not never tracked`() = runTest {
+        val vm = opened(canvas.copy(links = mapOf(dec to listOf("water", "walk"))))
         assertEquals(HabitStatus.OffKept(10), vm.row("read").status)
-        vm.link("read")
-        vm.unlink("water")
-        runCurrent()
-        assertEquals(creationOrder, vm.order())
-
-        // Reopening the screen (a new ViewModel over the same data) shows the same order.
-        val reopened = vm(repo, clock)
-        runCurrent()
-        assertEquals(creationOrder, reopened.order())
     }
 
-    @Test fun `002 AC13 - a habit created on the screen is last with its switch matching track`() = runTest {
+    @Test fun `003 AC3 AC4 - creating adds to the library only and the shortcut adds it to the month`() = runTest {
         val vm = opened()
-        vm.unlink("water")
-        assertNull(vm.createHabit("Journal", link = true))
+        val yoga = vm.create(" Yoga ")
         runCurrent()
+        assertEquals(Habit("id1", "Yoga"), yoga)
         assertEquals(creationOrder + "id1", vm.order())
-        assertEquals(true, vm.row("id1").linked)
-        assertNull(vm.createHabit("Run", link = false))
-        runCurrent()
-        assertEquals(creationOrder + listOf("id1", "id2"), vm.order())
-        assertEquals(false, vm.row("id2").linked)
+        assertEquals(HabitStatus.NeverTracked, vm.row("id1").status)
+        assertNull(vm.addToCurrentMonth("id1")); runCurrent()
+        assertEquals(HabitStatus.Tracking(0, 13), vm.row("id1").status)
     }
 
-    @Test fun `002 AC13 - track instead turns the existing row on in place`() = runTest {
-        val vm = opened()
-        // The New habit sheet's "Track Meditate in December instead" calls link on the existing habit.
-        assertNull(vm.link("med"))
-        runCurrent()
-        assertEquals(creationOrder, vm.order())
-        assertEquals(true, vm.row("med").linked)
-        assertEquals(1, vm.ready().libraryHabits.count { it.name == "Meditate" })
-    }
-
-    @Test fun `002 AC5 AC6 - unlink reports the kept checkmarks and undo brings them back`() = runTest {
-        val vm = opened()
-        val unlinked = vm.unlink("read")!!
-        assertEquals(Unlinked("read", "Read", dec, 10, position = 1), unlinked)
-        runCurrent()
-        assertEquals(false, vm.row("read").linked)
-
-        assertNull(vm.undoUnlink(unlinked))
-        runCurrent()
-        assertEquals(true, vm.row("read").linked)
-        assertEquals(HabitStatus.Tracking(10, 13), vm.row("read").status)
-        assertEquals(creationOrder, vm.order())
-    }
-
-    @Test fun `unlinking a habit that is not linked reports nothing`() = runTest {
-        val vm = opened()
-        assertNull(vm.unlink("stretch"))
-    }
-
-    @Test fun `undo after a month rollover does not link into the new month`() = runTest {
+    @Test fun `the add shortcut uses the month that is current when tapped`() = runTest {
         val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
         val vm = opened(clock = clock)
-        val unlinked = vm.unlink("read")!!
+        val yoga = vm.create("Yoga")
         clock.set(LocalDate.of(2027, 1, 1), hour = 0)
+        assertNull(vm.addToCurrentMonth(yoga.id))
         advanceTimeBy(1_500)
-        assertEquals(HabitError.NotCurrentMonth, vm.undoUnlink(unlinked))
-        runCurrent()
         assertEquals(YearMonth.of(2027, 1), vm.ready().month)
-        assertEquals(false, vm.row("read").linked)
+        assertEquals(HabitStatus.Tracking(0, 1), vm.row(yoga.id).status)
     }
 
-    @Test fun `month rollover while open moves the switches to the new month with inherited links on`() = runTest {
-        val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
-        val vm = opened(clock = clock)
-        clock.set(LocalDate.of(2027, 1, 1), hour = 0)
-        advanceTimeBy(1_500)
-        val ready = vm.ready()
-        assertEquals(YearMonth.of(2027, 1), ready.month)
-        assertEquals(setOf("water", "read", "walk"), ready.linkedNow)
-        assertEquals(HabitStatus.Tracking(0, 1), vm.row("water").status)
+    @Test fun `003 AC8 - the month is empty card shows until a habit is added`() = runTest {
+        val vm = opened(TrackerData(habits = listOf(water, read)))
+        assertTrue(vm.ready().monthIsEmpty)
+        vm.addToCurrentMonth("water"); runCurrent()
+        assertFalse(vm.ready().monthIsEmpty)
+        assertFalse(opened(TrackerData()).ready().monthIsEmpty) // nothing to choose from yet
     }
 
-    @Test fun `midnight while open moves row subtitles to the new day`() = runTest {
-        val clock = MutableClock(dec13, hour = 23)
-        val vm = opened(clock = clock)
-        clock.set(dec13.plusDays(1), hour = 0)
-        advanceTimeBy(1_500)
-        assertEquals(HabitStatus.Tracking(12, 14), vm.row("water").status)
-    }
-
-    @Test fun `002 AC1 AC2 - new habits from the habits screen follow the track switch`() = runTest {
+    @Test fun `002 AC10 - rename applies and refuses taken names`() = runTest {
         val vm = opened()
-        assertNull(vm.createHabit("Journal", link = true))
-        assertNull(vm.createHabit("Run", link = false))
-        runCurrent()
-        val journal = vm.ready().libraryHabits.single { it.name == "Journal" }
-        val run = vm.ready().libraryHabits.single { it.name == "Run" }
-        assertEquals(true, vm.row(journal.id).linked)
-        assertEquals(false, vm.row(run.id).linked)
-        assertEquals(HabitError.DuplicateName, vm.createHabit(" meditate", link = true))
-    }
-
-    @Test fun `002 AC10 - rename applies everywhere`() = runTest {
-        val vm = opened()
-        assertNull(vm.renameHabit("read", "Read 20 pages"))
-        runCurrent()
+        assertNull(vm.renameHabit("read", "Read 20 pages")); runCurrent()
         assertEquals("Read 20 pages", vm.row("read").habit.name)
         assertEquals(HabitError.DuplicateName, vm.renameHabit("read", "drink WATER"))
     }
 
-    @Test fun `002 AC12 - delete removes the habit from the library and the month`() = runTest {
+    @Test fun `003 AC9 - a habit in use can't be archived`() = runTest {
         val vm = opened()
-        assertEquals(2, vm.row("walk").checkmarksThisMonth)
-        assertNull(vm.deleteHabit("walk"))
-        runCurrent()
-        val ready = vm.ready()
-        assertTrue(ready.libraryHabits.none { it.id == "walk" })
-        assertTrue(ready.rows.none { it.habit.id == "walk" })
-        assertEquals(2, ready.linkedCount)
+        assertEquals(HabitError.InUse, vm.archiveHabit("walk")); runCurrent()
+        assertEquals(creationOrder, vm.order())
+    }
+
+    @Test fun `archiving is decided for the month that is current when tapped`() = runTest {
+        val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
+        // Read isn't in December any more, but December's other habits carry over to January.
+        val vm = opened(canvas.copy(links = mapOf(dec to listOf("water"))), clock)
+        clock.set(LocalDate.of(2027, 1, 1), hour = 0)
+        assertEquals(HabitError.InUse, vm.archiveHabit("water"))
+        assertNull(vm.archiveHabit("read"))
+    }
+
+    @Test fun `003 AC10 - archiving moves a habit to Archived and undo puts it back in place`() = runTest {
+        val vm = opened()
+        assertNull(vm.archiveHabit("med")); runCurrent()
+        assertEquals(creationOrder - "med", vm.order())
+        assertEquals(listOf(HabitRow(meditate.copy(archived = true), HabitStatus.LastTracked(oct))), vm.ready().archived)
+        assertNull(vm.restoreHabit("med")); runCurrent()
+        assertEquals(creationOrder, vm.order())
+        assertTrue(vm.ready().archived.isEmpty())
+    }
+
+    @Test fun `003 AC18 - an archived name can't be created and is offered for restoring`() = runTest {
+        val vm = opened()
+        vm.archiveHabit("med"); runCurrent()
+        assertEquals(CreateResult.Rejected(HabitError.DuplicateName), vm.createHabit("meditate "))
+        assertEquals("med", HabitRules.nameProblem(vm.ready().names, "meditate ")?.existing?.id)
+        assertNull(vm.restoreHabit("med")); runCurrent()
+        assertEquals(creationOrder, vm.order())
+    }
+
+    @Test fun `003 AC25 - restoring onto a taken name needs a new one, and the latest of several is offered`() = runTest {
+        val sep = YearMonth.of(2026, 9)
+        val vm = opened(
+            TrackerData(
+                habits = listOf(Habit("old", "Run", true), Habit("recent", "Run", true), Habit("r1", "Read", true), read),
+                links = mapOf(sep to listOf("old"), oct to listOf("recent"), YearMonth.of(2026, 11) to emptyList()),
+            ),
+        )
+        assertEquals("recent", HabitRules.nameProblem(vm.ready().names, "run")?.existing?.id)
+        assertEquals(HabitError.DuplicateName, vm.restoreHabit("r1"))
+        assertNull(vm.restoreHabit("r1", "Read old")); runCurrent()
+        assertEquals(listOf("r1", "read"), vm.order())
+    }
+
+    @Test fun `editing while data is still loading is rejected`() = runTest {
+        val vm = vm(canvas, MutableClock(dec13))
+        assertEquals(CreateResult.Rejected(HabitError.NotReady), vm.createHabit("Run"))
+        assertEquals(HabitError.NotReady, vm.archiveHabit("med"))
     }
 }

@@ -3,7 +3,6 @@ package com.example.habittracker.ui
 import com.example.habittracker.data.HabitRepository
 import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.Habit
-import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.TrackerData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,9 +36,8 @@ class MonthViewModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     private fun TestScope.vm(data: TrackerData, clock: MutableClock): MonthViewModel {
-        val ids = generateSequence(1) { it + 1 }.map { "id$it" }.iterator()
         val repo = HabitRepository(MemoryStore(data), backgroundScope)
-        val viewModel = MonthViewModel(repo, clock, idGenerator = { ids.next() }, clockPollMillis = 1_000)
+        val viewModel = MonthViewModel(repo, clock, clockPollMillis = 1_000)
         viewModel.uiState.launchIn(backgroundScope) // keep the WhileSubscribed upstream alive
         return viewModel
     }
@@ -182,69 +180,59 @@ class MonthViewModelTest {
         assertEquals(setOf("quran"), vm.ready().days[2].completed)
     }
 
-    // ---- first launch (002 R13) --------------------------------------------------------------
+    @Test fun `003 AC8 - an empty current month says whether the library has habits`() = runTest {
+        val empty = vm(TrackerData(), MutableClock(dec7))
+        val unlinked = vm(TrackerData(habits = listOf(quran)), MutableClock(dec7))
+        runCurrent()
+        assertTrue(empty.ready().active.isEmpty() && empty.ready().libraryIsEmpty)
+        assertTrue(unlinked.ready().active.isEmpty() && !unlinked.ready().libraryIsEmpty)
+    }
 
-    private fun MonthViewModel.chips() = ready().setupChips.map { it.name to it.selected }
-
-    @Test fun `002 AC17 - a fresh install starts with no habits and no suggestions`() = runTest {
-        val vm = vm(TrackerData(), MutableClock(dec7))
+    @Test fun `003 AC22 AC23 - a removed habit's checkmarks show again when the month has ended`() = runTest {
+        val data = TrackerData(
+            habits = listOf(quran, ddia),
+            links = mapOf(dec to emptyList()),
+            completions = setOf(Completion(dec7, "quran")),
+        )
+        val clock = MutableClock(LocalDate.of(2026, 12, 31))
+        val vm = vm(data, clock)
         runCurrent()
         assertTrue(vm.ready().habits.isEmpty())
-        assertTrue(vm.ready().library.isEmpty())
-        assertTrue(vm.ready().setupChips.isEmpty())
+        clock.set(LocalDate.of(2027, 1, 1))
+        advanceTimeBy(1_500)
+        assertTrue(vm.ready().habits.isEmpty()) // January
+        vm.previousMonth(); runCurrent()
+        assertEquals(listOf(quran), vm.ready().habits)
+        assertEquals(setOf("quran"), vm.ready().days[6].completed)
     }
 
-    @Test fun `002 AC18 - habits added during setup appear in its list, and a tap toggles them`() = runTest {
-        val vm = vm(TrackerData(), MutableClock(dec7))
-        runCurrent()
-        assertNull(vm.createHabit("Read", link = true))
-        assertNull(vm.createHabit("Walk", link = false))
-        runCurrent()
-        assertEquals(listOf("Read" to true, "Walk" to false), vm.chips())
-        assertEquals(listOf("Read"), vm.ready().habits.map { it.name })
-
-        // Switching a chip off keeps it in the list; switching it on again reuses the same habit.
-        val read = vm.ready().setupChips.first().id
-        assertNull(vm.toggleSetupChip(read)); runCurrent()
-        assertEquals(listOf("Read" to false, "Walk" to false), vm.chips())
-        assertNull(vm.toggleSetupChip(read)); runCurrent()
-        assertEquals(listOf("Read" to true, "Walk" to false), vm.chips())
-        assertEquals(2, vm.ready().library.size)
-    }
-
-    @Test fun `002 AC18 - a habit tracked instead from the setup sheet appears in its list`() = runTest {
-        val vm = vm(TrackerData(habits = listOf(Habit("med", "Meditate"), Habit("run", "Run"))), MutableClock(dec7))
-        runCurrent()
-        assertTrue(vm.ready().setupChips.isEmpty()) // library habits aren't listed until added
-        assertNull(vm.trackExisting("med")); runCurrent()
-        assertEquals(listOf("Meditate" to true), vm.chips())
-    }
-
-    @Test fun `002 AC1 AC2 - create your own respects the track switch`() = runTest {
-        val vm = vm(TrackerData(), MutableClock(dec7))
-        runCurrent()
-        assertEquals(HabitError.BlankName, vm.createHabit("  ", link = true))
-        assertNull(vm.createHabit("Read", link = true))
-        assertNull(vm.createHabit("Walk", link = false))
-        runCurrent()
-        assertEquals(listOf("Read"), vm.ready().habits.map { it.name })
-        assertEquals(listOf("Read", "Walk"), vm.ready().library.map { it.name })
-        assertEquals(HabitError.DuplicateName, vm.createHabit("walk ", link = true))
-    }
-
-    @Test fun `002 AC4 - track existing instead links the library habit`() = runTest {
-        val vm = vm(TrackerData(habits = listOf(Habit("med", "Meditate"))), MutableClock(dec7))
-        runCurrent()
-        assertNull(vm.trackExisting("med"))
-        runCurrent()
-        assertEquals(listOf("Meditate"), vm.ready().habits.map { it.name })
-        assertEquals(1, vm.ready().library.size)
-        assertEquals(setOf("med"), vm.ready().linkedNow)
-    }
-
-    @Test fun `editing while data is still loading is rejected`() = runTest {
+    @Test fun `opening the month's habits goes back to the current month`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
-        assertEquals(HabitError.NotReady, vm.createHabit("Run", link = true))
-        assertEquals(HabitError.NotReady, vm.toggleSetupChip("read"))
+        runCurrent()
+        vm.previousMonth(); runCurrent()
+        vm.showCurrentMonth(); runCurrent()
+        assertEquals(dec, vm.ready().month)
+    }
+
+    @Test fun `an archived habit left in the current month by a clock change is shown but can't be ticked`() = runTest {
+        val vm = vm(decData.copy(habits = listOf(quran.copy(archived = true), ddia)), MutableClock(dec7))
+        runCurrent()
+        assertEquals(listOf("Quran", "DDIA"), vm.ready().habits.map { it.name })
+        assertEquals(listOf(ddia), vm.ready().active)
+        vm.setCompleted(dec7, "quran", true); runCurrent()
+        assertEquals(emptySet<String>(), vm.ready().todayDone)
+    }
+
+    @Test fun `ticking while data is still loading is ignored`() = runTest {
+        val vm = vm(decData, MutableClock(dec7))
+        vm.setCompleted(dec7, "quran", true)
+        runCurrent()
+        assertEquals(emptySet<String>(), vm.ready().todayDone)
+    }
+
+    @Test fun `003 AC1 - the app opens on Habits until the library has a habit`() {
+        assertEquals(Screen.Habits, startScreen(TrackerData()))
+        assertEquals(Screen.Habits, startScreen(TrackerData(habits = listOf(quran.copy(archived = true)))))
+        assertEquals(Screen.Month, startScreen(TrackerData(habits = listOf(quran))))
     }
 }

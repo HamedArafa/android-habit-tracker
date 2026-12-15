@@ -17,53 +17,30 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
-/** A row's subtitle on the Habits screen (002 R15). The UI turns it into text. */
-sealed interface HabitStatus {
-    /** Linked this month: ticked on [done] of the [daysSoFar] days up to today. */
-    data class Tracking(val done: Int, val daysSoFar: Int) : HabitStatus
-    /** Unlinked this month, with checkmarks kept for when it's switched on again. */
-    data class OffKept(val checkmarks: Int) : HabitStatus
-    data class LastTracked(val month: YearMonth) : HabitStatus
-    data object NeverTracked : HabitStatus
-}
-
-data class HabitRow(
-    val habit: Habit,
-    val linked: Boolean,
-    /** Its checkmarks this month up to today, linked or not. */
-    val checkmarksThisMonth: Int,
-    val status: HabitStatus,
-)
-
-/** What an unlink did, so the snackbar can describe it and Undo can reverse it (002 R17). */
-data class Unlinked(
-    val id: String,
-    val name: String,
-    val month: YearMonth,
-    val checkmarksKept: Int,
-    /** Its column before unlinking, so Undo puts it back where it was. */
-    val position: Int,
-)
-
 sealed interface HabitsUiState {
     data object Loading : HabitsUiState
     data object LoadFailed : HabitsUiState
     data class Ready(
-        /** Always the current month: linking only applies to it (002 R11). */
+        /** The current month, for subtitles and for "Add to <month>". The library itself has no month. */
         val month: YearMonth,
-        /**
-         * Every library habit, in creation order (002 R15, R16). Nothing is sorted, so a row never
-         * moves: toggling only changes its switch, and a new habit is added at the end.
-         */
+        /** Every library habit, in creation order, so rows never move (003 R5). */
         val rows: List<HabitRow>,
-        val linkedCount: Int,
-        val libraryHabits: List<Habit>,
-        val linkedNow: Set<String>,
+        val archived: List<HabitRow>,
+        /** Every habit, for checking names; see [HabitRules.nameProblem]. */
+        val names: List<Habit>,
         val saveFailed: Boolean,
-    ) : HabitsUiState
+    ) : HabitsUiState {
+        /** The library has habits but the current month has none (003 R12). */
+        val monthIsEmpty: Boolean get() = rows.isNotEmpty() && rows.none { it.inUse }
+    }
 }
 
-/** The Habits screen: the library, and which habits are linked to the current month. */
+sealed interface CreateResult {
+    data class Created(val habit: Habit) : CreateResult
+    data class Rejected(val error: HabitError) : CreateResult
+}
+
+/** The Habits screen: the library. Creating, renaming, archiving and restoring happen only here (003 R6). */
 class HabitsViewModel(
     private val repository: HabitRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
@@ -85,74 +62,47 @@ class HabitsViewModel(
 
     private fun today() = LocalDate.now(clock)
 
-    fun link(id: String): HabitError? {
-        val today = today()
-        return repository.apply { HabitRules.link(it, today, YearMonth.from(today), id) }
-    }
-
-    /** Unlinks from the current month. Returns what the snackbar needs, or null if nothing changed. */
-    fun unlink(id: String): Unlinked? {
-        val today = today()
-        val month = YearMonth.from(today)
-        var result: Unlinked? = null
-        repository.apply { data ->
-            HabitRules.unlink(data, today, month, id).also {
-                val habit = data.libraryHabit(id)
-                if (habit != null && data.isLinked(month, id)) {
-                    result = Unlinked(id, habit.name, month, data.checkmarks(id, month), data.linkedIds(month).indexOf(id))
-                }
-            }
-        }
-        return result
-    }
-
-    /** Undo of an unlink: only while [Unlinked.month] is still the current month (002 edge case). */
-    fun undoUnlink(unlinked: Unlinked): HabitError? {
-        val today = today()
-        return repository.apply { HabitRules.link(it, today, unlinked.month, unlinked.id, unlinked.position) }
-    }
-
-    fun createHabit(name: String, link: Boolean): HabitError? {
-        val today = today()
-        return repository.apply { HabitRules.createHabit(it, today, idGenerator(), name, link) }
+    /** Adds a habit to the library only; see [addToCurrentMonth] for the snackbar's shortcut (003 R4, R11). */
+    fun createHabit(name: String): CreateResult {
+        val id = idGenerator()
+        val error = repository.apply { HabitRules.createHabit(it, id, name) }
+        return if (error == null) CreateResult.Created(Habit(id, name.trim())) else CreateResult.Rejected(error)
     }
 
     fun renameHabit(id: String, name: String): HabitError? =
         repository.apply { HabitRules.renameHabit(it, id, name) }
 
-    fun deleteHabit(id: String): HabitError? {
+    /** Refused with [HabitError.InUse] if the habit is in the month that is current right now (003 R14). */
+    fun archiveHabit(id: String): HabitError? {
         val today = today()
-        return repository.apply { HabitRules.deleteHabit(it, today, id) }
+        return repository.apply { HabitRules.archiveHabit(it, today, id) }
     }
 
-    private fun buildReady(
-        data: TrackerData,
-        saveFailed: Boolean,
-        today: LocalDate,
-    ): HabitsUiState.Ready {
+    /** Also the Undo of an archive. Fails with DuplicateName if a library habit has its name (003 R17). */
+    fun restoreHabit(id: String, newName: String? = null): HabitError? =
+        repository.apply { HabitRules.restoreHabit(it, id, newName) }
+
+    /** Links to the month that is current when tapped, not when the snackbar was shown (003 R11). */
+    fun addToCurrentMonth(id: String): HabitError? {
+        val today = today()
+        return repository.apply { HabitRules.link(it, today, YearMonth.from(today), id) }
+    }
+
+    fun retryLoad() = repository.reload()
+
+    private fun buildReady(data: TrackerData, saveFailed: Boolean, today: LocalDate): HabitsUiState.Ready {
         val month = YearMonth.from(today)
-        val linked = data.linkedIds(month).toSet()
-        val rows = data.library.map { habit ->
-            val isLinked = habit.id in linked
-            val checkmarks = data.checkmarks(habit.id, month, until = today)
-            HabitRow(
-                habit = habit,
-                linked = isLinked,
-                checkmarksThisMonth = checkmarks,
-                status = when {
-                    isLinked -> HabitStatus.Tracking(checkmarks, today.dayOfMonth)
-                    checkmarks > 0 -> HabitStatus.OffKept(checkmarks)
-                    else -> data.lastTrackedBefore(month, habit.id)?.let { HabitStatus.LastTracked(it) }
-                        ?: HabitStatus.NeverTracked
-                },
-            )
+        fun row(habit: Habit) = HabitRow(habit, data.statusOf(habit.id, today))
+        // Older data can hold several archived habits with one name: the most recently tracked is
+        // offered first in the New habit sheet.
+        val archivedByRecency = data.archived.sortedByDescending {
+            data.lastTrackedBefore(month.plusMonths(1), it.id) ?: YearMonth.of(0, 1)
         }
         return HabitsUiState.Ready(
             month = month,
-            rows = rows,
-            linkedCount = linked.size,
-            libraryHabits = data.library,
-            linkedNow = linked,
+            rows = data.library.map(::row),
+            archived = data.archived.map(::row),
+            names = data.library + archivedByRecency,
             saveFailed = saveFailed,
         )
     }

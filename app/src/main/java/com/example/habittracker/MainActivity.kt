@@ -5,47 +5,128 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.habittracker.data.RepositoryState
 import com.example.habittracker.ui.HabitsScreen
 import com.example.habittracker.ui.HabitsViewModel
+import com.example.habittracker.ui.MonthHabitsScreen
+import com.example.habittracker.ui.MonthHabitsViewModel
 import com.example.habittracker.ui.MonthScreen
 import com.example.habittracker.ui.MonthViewModel
+import com.example.habittracker.ui.Screen
+import com.example.habittracker.ui.startScreen
 import com.example.habittracker.ui.theme.HabitTrackerTheme
 
-/** The two screens (002). Month stays the home screen; Habits opens from its top bar. */
-private enum class Screen { Month, Habits }
-
 class MainActivity : ComponentActivity() {
-    private val factory by lazy {
-        val repository = (application as HabitTrackerApp).repository
-        viewModelFactory {
-            initializer { MonthViewModel(repository) }
-            initializer { HabitsViewModel(repository) }
-        }
+    private val repository by lazy { (application as HabitTrackerApp).repository }
+    private val viewModels by lazy {
+        ViewModelProvider(
+            this,
+            viewModelFactory {
+                initializer { MonthViewModel(repository) }
+                initializer { HabitsViewModel(repository) }
+                initializer { MonthHabitsViewModel(repository) }
+            },
+        )
     }
-    private val monthViewModel by lazy { ViewModelProvider(this, factory)[MonthViewModel::class.java] }
-    private val habitsViewModel by lazy { ViewModelProvider(this, factory)[HabitsViewModel::class.java] }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            HabitTrackerTheme {
-                var screen by rememberSaveable { mutableStateOf(Screen.Month) }
+        setContent { HabitTrackerTheme { App() } }
+    }
+
+    @Composable
+    private fun App() {
+        val monthViewModel = viewModels[MonthViewModel::class.java]
+        // null until the data has loaded and the start screen is known, or a tab is tapped (003 R7).
+        var chosen by rememberSaveable { mutableStateOf<Screen?>(null) }
+        val repositoryState by repository.state.collectAsStateWithLifecycle()
+        val start = (repositoryState as? RepositoryState.Loaded)?.let { startScreen(it.data) }
+        LaunchedEffect(start) { if (chosen == null) chosen = start }
+        val screen = chosen ?: start ?: Screen.Month
+
+        fun chooseHabits() {
+            monthViewModel.showCurrentMonth() // so Back shows the month that was just set up (003 R2)
+            chosen = Screen.MonthHabits
+        }
+
+        BackHandler(enabled = screen != Screen.Month) { chosen = Screen.Month }
+        Column(Modifier.fillMaxSize()) {
+            // The tabs below already keep clear of the system navigation bar.
+            Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.systemBars.only(WindowInsetsSides.Bottom))) {
                 when (screen) {
-                    Screen.Month -> MonthScreen(monthViewModel, onOpenHabits = { screen = Screen.Habits })
-                    Screen.Habits -> {
-                        BackHandler { screen = Screen.Month }
-                        HabitsScreen(habitsViewModel, onBack = { screen = Screen.Month })
-                    }
+                    Screen.Month -> MonthScreen(
+                        monthViewModel,
+                        onChooseHabits = ::chooseHabits,
+                        onOpenHabits = { chosen = Screen.Habits },
+                    )
+                    Screen.Habits -> HabitsScreen(viewModels[HabitsViewModel::class.java], onChooseHabits = ::chooseHabits)
+                    Screen.MonthHabits -> MonthHabitsScreen(
+                        viewModels[MonthHabitsViewModel::class.java],
+                        onBack = { chosen = Screen.Month },
+                        onOpenHabits = { chosen = Screen.Habits },
+                    )
                 }
             }
+            Tabs(screen, onSelect = { chosen = it })
         }
+    }
+}
+
+/** On every screen, so Habits is always one tap away (003 R2). */
+@Composable
+private fun Tabs(screen: Screen, onSelect: (Screen) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val itemColors = NavigationBarItemDefaults.colors(
+        indicatorColor = colors.primaryContainer,
+        selectedIconColor = colors.onPrimaryContainer,
+        selectedTextColor = colors.onSurface,
+        unselectedIconColor = colors.onSurfaceVariant,
+        unselectedTextColor = colors.onSurfaceVariant,
+    )
+    NavigationBar(containerColor = colors.surfaceContainerLowest) {
+        NavigationBarItem(
+            selected = screen != Screen.Habits,
+            onClick = { onSelect(Screen.Month) },
+            icon = { Icon(Icons.Default.DateRange, contentDescription = null) },
+            label = { Text(stringResource(R.string.tab_month)) },
+            colors = itemColors,
+        )
+        NavigationBarItem(
+            selected = screen == Screen.Habits,
+            onClick = { onSelect(Screen.Habits) },
+            icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
+            label = { Text(stringResource(R.string.tab_habits)) },
+            colors = itemColors,
+        )
     }
 }

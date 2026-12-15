@@ -50,6 +50,11 @@ class HabitRepositoryTest {
 
     private fun HabitRepository.data() = (state.value as RepositoryState.Loaded).data
 
+    private fun HabitRepository.create(id: String, name: String) {
+        apply { HabitRules.createHabit(it, id, name) }
+        apply { HabitRules.link(it, today, YearMonth.from(today), id) }
+    }
+
     @Test fun `loads stored data`() = runTest {
         val repo = repo(FakeStore(seed))
         runCurrent()
@@ -120,7 +125,7 @@ class HabitRepositoryTest {
         val store = FakeStore(seed)
         val repo = repo(store)
         runCurrent()
-        repo.apply { HabitRules.createHabit(it, today, "b", "DDIA", link = true) }
+        repo.create("b", "DDIA")
         repo.tick("a")
         repo.tick("b")
         runCurrent()
@@ -169,8 +174,8 @@ class HabitRepositoryTest {
     @Test fun `each operation sees the result of the previous one`() = runTest {
         val repo = repo(FakeStore(seed))
         runCurrent()
-        repo.apply { HabitRules.createHabit(it, today, "b", "DDIA", link = true) }
-        repo.apply { HabitRules.createHabit(it, today, "c", "Run", link = true) }
+        repo.create("b", "DDIA")
+        repo.create("c", "Run")
         val habits = repo.data().habitsFor(YearMonth.of(2026, 12))
         assertEquals(listOf("a", "b", "c"), habits.map { it.id })
         assertEquals(HabitError.BlankName, repo.apply { Outcome.Failed(HabitError.BlankName) })
