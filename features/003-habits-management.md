@@ -1,6 +1,6 @@
 # 003 — Habits management screen
 
-Status: in progress (branch `feat/003-habits-management`; built, not merged; see Review)
+Status: done (8033c58, 05aefec)
 Release: v1.1
 Changes: 002 R1 (library and month selection become two screens), 002 R3 (Delete becomes Archive: only
 for habits not in the current month, and it can be restored), 002 R5 (a past month also shows habits
@@ -293,4 +293,5 @@ version on an emulator, the date column in Arabic and at the largest font includ
 Reviews: [before the build](reviews/003-review-claude.md) (N1–N7) and
 [of the build](reviews/003-review-claude-principal.md) (P1–P9). P1 is fixed: at the largest font, Month's
 title no longer pushes the "Choose habits for <month>" button off the screen. That fix came after the
-emulator check. P2–P9 are open; P2 needs a decision from the TL and the designer before release.
+emulator check. P8 is fixed. The team
+released v1.1 knowing the others, and moved them to [v1.2](v1.2.md).

@@ -2,7 +2,7 @@
 
 Reviewer: Claude (principal engineer)
 Date: 2026-12-15
-Feature: [003 — Habits management screen](<../003-global-habits screen.md>)
+Feature: [003 — Habits management screen](../003-habits-management.md)
 Reviewed version: commit `8033c58` plus the uncommitted changes on top of it (spec file blob `d909a0f`)
 Designs: [design canvas](https://claude.ai/artifact/CHS1e5HWWzgcifzArWg4Bj), page "003 · Habits management", all eight screens
 Earlier review: [003-review-claude.md](003-review-claude.md) (senior engineer, N1–N7, before the build)
@@ -16,14 +16,14 @@ When you work on a finding, update its Status here: `Open`, `Fixed (commit)`, `A
 | #   | Finding                                                            | About     | Priority                    | Status |
 |-----|--------------------------------------------------------------------|-----------|-----------------------------|--------|
 | P1  | The button to choose a month's habits can disappear                | Code      | Before release              | Fixed (05aefec) |
-| P2  | Rows jump on the first "+" in an empty month                       | Code/spec | Before release              | Open   |
-| P3  | Habits gets slower as history grows                                | Code      | Before the analysis feature | Open   |
-| P4  | Habits snackbars ignore "time to take action"                      | Code      | Small                       | Open   |
-| P5  | Month names stay in the old language until a restart               | Code      | Small, older than 003       | Open   |
-| P6  | No UI tests; three behaviours have no acceptance criterion         | Tests/spec| With P1 and P2              | Open   |
-| P7  | Month's empty screen is untested when every habit is archived      | Tests     | Small                       | Open   |
-| P8  | File name, app version and release checks                          | Process   | Before merge / release      | Open   |
-| P9  | Three states aren't drawn, and the snackbar position differs       | Designs   | Small                       | Open   |
+| P2  | Rows jump on the first "+" in an empty month                       | Code/spec | Before release              | Deferred (v1.2) |
+| P3  | Habits gets slower as history grows                                | Code      | Before the analysis feature | Deferred (v1.2) |
+| P4  | Habits snackbars ignore "time to take action"                      | Code      | Small                       | Deferred (v1.2) |
+| P5  | Month names stay in the old language until a restart               | Code      | Small, older than 003       | Deferred (v1.2) |
+| P6  | No UI tests; three behaviours have no acceptance criterion         | Tests/spec| With P1 and P2              | Deferred (v1.2) |
+| P7  | Month's empty screen is untested when every habit is archived      | Tests     | Small                       | Deferred (v1.2) |
+| P8  | File name, app version and release checks                          | Process   | Before merge / release      | Fixed (v1.1 release commit) |
+| P9  | Three states aren't drawn, and the snackbar position differs       | Designs   | Small                       | Deferred (v1.2) |
 
 ## P1: The button to choose a month's habits can disappear
 **What happens:** on a 360dp-wide phone at the largest font (200%), "December 2026" takes all the space

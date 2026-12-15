@@ -2,7 +2,7 @@
 
 Reviewer: Claude (senior engineer)
 Date: 2026-12-15
-Feature: [003 — Habits management screen](<../003-global-habits screen.md>)
+Feature: [003 — Habits management screen](../003-habits-management.md)
 Reviewed version: status `proposed`, file blob `1225f43` (not committed at the time)
 Checked against: code at `2fb158a`, and four of the eight 003 design screens (2, 3, 6 and 7) plus the
 canvas notes (screens 1, 4, 5 and 8 were not opened)
@@ -10,7 +10,7 @@ canvas notes (screens 1, 4, 5 and 8 were not opened)
 **Verdict:** buildable, with no data format change. Settle N1–N3 before building.
 
 The notes below describe the spec as it was when reviewed. Update, 2026-12-15: the spec and the code now
-cover N1 to N6 as proposed. Of N7, only the file name is still open.
+cover N1 to N6 as proposed. N7 is done too, except two checks on a phone, listed in `v1.1.md`.
 
 | #   | Note                                                       | About         | Priority      | Status |
 |-----|------------------------------------------------------------|---------------|---------------|--------|
@@ -20,7 +20,7 @@ cover N1 to N6 as proposed. Of N7, only the file name is still open.
 | N4  | Back can land on the wrong month                           | R2, R12       | Small gap     | Done   |
 | N5  | Name rules for duplicates from older data are incomplete   | R3, R6, R17   | Small gap     | Done   |
 | N6  | The v1 upgrade note is incorrect                           | Edge cases    | Text fix      | Done   |
-| N7  | Status, file name and release checks                       | Process       | Before build  | Partly |
+| N7  | Status, file name and release checks                       | Process       | Before build  | Done   |
 
 ## N1: "Never tracked" shown for a habit that has checkmarks
 Read is started in December, ticked 10 times, then removed. R5 counts a month as tracked only if it
