@@ -1,6 +1,6 @@
 # 006 — Decouple global habits
 
-Status: in progress (branch `feat/006-decouple-global-habits`)
+Status: done (46cce31)
 Release: v1.3
 Changes: 003 R1, R3 and R6 (creating and renaming move from Habits to <Month> habits), 003 R7 (the app always
 opens on Month), 003 R14 to R17 (no Archive or Restore; the

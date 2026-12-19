@@ -1,6 +1,6 @@
 # 007 — Today widget
 
-Status: in progress (branch `feat/007-home-widget`)
+Status: done (02d135c)
 Release: (not planned yet)
 Changes: 006 R17 and its decision "One place to tick" (today can also be ticked on the home screen)
 
