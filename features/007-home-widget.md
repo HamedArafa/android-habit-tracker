@@ -1,7 +1,7 @@
 # 007 — Today widget
 
 Status: done (02d135c)
-Release: (not planned yet)
+Release: v1.3
 Changes: 006 R17 and its decision "One place to tick" (today can also be ticked on the home screen)
 
 Design: [design canvas](https://claude.ai/artifact/CHS1e5HWWzgcifzArWg4Bj), page "007 · Today widget": the widget to try,
@@ -147,7 +147,7 @@ Tests go in `app/src/test/java/com/example/habittracker/`, named `007 ACn - …`
 - Q2 (R4): Should a tick ask for confirmation, or be delayed, because home screen taps happen by mistake?
   Proposal: **no.** Tapping again undoes it, and a mistake is visible right away. Designer: **no.** The 8 dp gaps
   between tiles (R4) keep mistakes rare, and a mistake is a whole tile changing colour, which is hard to miss.
-- Q3: Which release? It needs the data of 006, so v1.3 or later.
+- Q3: Which release? It needs the data of 006, so v1.3 or later. **v1.3**, with 008, which restyles it.
 
 ## Decisions
 - **Today can be ticked in two places again** (R4). 006 left one place to tick inside the app, to avoid two
