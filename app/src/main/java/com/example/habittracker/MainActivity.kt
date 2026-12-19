@@ -54,7 +54,10 @@ class MainActivity : ComponentActivity() {
             viewModelFactory {
                 initializer { MonthViewModel(repository) }
                 initializer { HabitsViewModel(repository) }
-                initializer { MonthHabitsViewModel(repository, editing = viewModels[MonthViewModel::class.java].editing) }
+                initializer {
+                    val month = viewModels[MonthViewModel::class.java]
+                    MonthHabitsViewModel(repository, shownMonth = month.shownMonth, unlocked = month.unlocked)
+                }
             },
         )
     }
@@ -73,6 +76,8 @@ class MainActivity : ComponentActivity() {
     private fun App() {
         // Month, unless the Today widget asks for the month's habits (006 R10, 007 R8).
         var screen by rememberSaveable { mutableStateOf(startScreen()) }
+        // A habit whose name was tapped in Month, to show it in the month's habits (008 R20).
+        var focus by rememberSaveable { mutableStateOf<String?>(null) }
         val monthHabitsViewModel = viewModels[MonthHabitsViewModel::class.java]
 
         BackHandler(enabled = screen != Screen.Month) { screen = Screen.Month }
@@ -83,11 +88,14 @@ class MainActivity : ComponentActivity() {
                     Screen.Month -> MonthScreen(
                         viewModels[MonthViewModel::class.java],
                         monthHabitsViewModel,
-                        // For the month on screen: the current one, or a past one being edited (004 R6).
-                        onChooseHabits = { screen = Screen.MonthHabits },
+                        // For the month on screen: the current one, or a past one while unlocked (008 R20).
+                        onOpenHabits = { habit ->
+                            focus = habit
+                            screen = Screen.MonthHabits
+                        },
                     )
                     Screen.Habits -> HabitsScreen(viewModels[HabitsViewModel::class.java])
-                    Screen.MonthHabits -> MonthHabitsScreen(monthHabitsViewModel, onBack = { screen = Screen.Month })
+                    Screen.MonthHabits -> MonthHabitsScreen(monthHabitsViewModel, focus, onFocusShown = { focus = null }, onBack = { screen = Screen.Month })
                 }
             }
             Tabs(screen, onSelect = { screen = it })

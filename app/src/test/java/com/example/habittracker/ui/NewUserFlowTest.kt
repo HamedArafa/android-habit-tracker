@@ -34,7 +34,7 @@ class NewUserFlowTest {
         val repository = HabitRepository(store, backgroundScope)
         val ids = listOf("water", "read").iterator()
         val month = MonthViewModel(repository, MutableClock(dec15), clockPollMillis = 1_000)
-        val habits = MonthHabitsViewModel(repository, month.editing, MutableClock(dec15), ids::next, clockPollMillis = 1_000)
+        val habits = MonthHabitsViewModel(repository, month.shownMonth, month.unlocked, MutableClock(dec15), ids::next, clockPollMillis = 1_000)
         month.uiState.launchIn(backgroundScope)
         habits.uiState.launchIn(backgroundScope)
         runCurrent()
@@ -55,13 +55,13 @@ class NewUserFlowTest {
         assertEquals(dec, month.ready().month)
         assertEquals(listOf("Water", "Read"), month.ready().habits.map { it.name })
         month.setCompleted(dec15, "water", true); runCurrent()
-        assertEquals(setOf("water"), month.ready().todayDone)
+        assertEquals(setOf("water"), month.ready().days.single { it.isToday }.completed)
     }
 
-    @Test fun `006 R10 - the first habit can also be created for a past month that is being edited`() = runTest {
+    @Test fun `006 R10 - the first habit can also be created for a past month while older days are unlocked`() = runTest {
         val store = MemoryStore(TrackerData())
         val (month, habits) = monthScreen(store)
-        month.previousMonth(); month.startEditing(); runCurrent()
+        month.previousMonth(); month.unlock(); runCurrent()
         assertTrue(month.ready().hasNoHabits)
         assertEquals(dec.minusMonths(1), (habits.uiState.value as MonthHabitsUiState.Ready).month) // the sheet's title
         habits.createHabit("Water"); runCurrent()

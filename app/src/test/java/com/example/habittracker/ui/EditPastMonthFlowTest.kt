@@ -48,23 +48,23 @@ class EditPastMonthFlowTest {
         return visit().also { runCurrent(); job.cancel() }
     }
 
-    @Test fun `006 AC1 AC8 - a habit created while editing November is ticked there, and added to December with one tap`() = runTest {
+    @Test fun `006 AC1 AC8 - a habit created in an unlocked November is ticked there, and added to December with one tap`() = runTest {
         val store = MemoryStore(data)
         val repository = HabitRepository(store, backgroundScope)
         val clock = MutableClock(dec15)
         val month = MonthViewModel(repository, clock, clockPollMillis = 1_000)
         val habits = HabitsViewModel(repository, clock, clockPollMillis = 1_000)
-        val monthHabits = MonthHabitsViewModel(repository, month.editing, clock, { "run" }, clockPollMillis = 1_000)
+        val monthHabits = MonthHabitsViewModel(repository, month.shownMonth, month.unlocked, clock, { "run" }, clockPollMillis = 1_000)
         fun monthState() = month.uiState.value as MonthUiState.Ready
 
-        onScreen(month.uiState) { month.previousMonth(); month.startEditing() }
+        onScreen(month.uiState) { month.previousMonth(); month.unlock() }
         onScreen(monthHabits.uiState) {
             assertEquals(nov, (monthHabits.uiState.value as MonthHabitsUiState.Ready).month)
             assertTrue(monthHabits.createHabit("Run") is CreateResult.Created)
         }
         onScreen(month.uiState) {
             assertEquals(nov, monthState().month)
-            assertTrue(monthState().isEditing)
+            assertTrue(monthState().isUnlocked)
             assertEquals(listOf("water", "run"), monthState().habits.map { it.id })
             month.setCompleted(nov.atDay(2), "run", true)
         }
@@ -75,11 +75,11 @@ class EditPastMonthFlowTest {
         assertEquals(listOf("water"), saved.linkedIds(dec))
         assertEquals(setOf("water"), saved.completedOn(dec.atDay(1)))
 
-        // Editing isn't saved: a new start is on the current month with editing off (004 R10).
+        // Unlocking isn't saved: a new start is on the current month with older days locked (008 R22).
         val restarted = MonthViewModel(HabitRepository(MemoryStore(saved), backgroundScope), clock, clockPollMillis = 1_000)
         onScreen(restarted.uiState) {
             val state = restarted.uiState.value as MonthUiState.Ready
-            assertEquals(dec to false, state.month to state.isEditing)
+            assertEquals(dec to false, state.month to state.isUnlocked)
         }
 
         // Habits lists it, and it is one tap away in December.

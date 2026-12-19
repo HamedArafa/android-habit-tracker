@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only what shows outside Compose, and the logo. The app's palette is in ui/theme/Theme.kt. -->
+<!-- Only what shows outside Compose. The app's palette is in ui/theme/Theme.kt, the logo's in logo_colors.xml. -->
 <resources>
-    <color name="app_background">#F7F5F0</color>
-    <color name="icon_background">#F6F5F0</color>
-    <!-- The gold is only in the logo: its contrast is too low for text or icons (006 R15). -->
-    <color name="logo_gold">#C69941</color>
-    <color name="logo_green">#2F6B4F</color>
-    <bool name="light_background">true</bool>
+    <!-- Parchment, behind every screen (008). -->
+    <color name="app_background">#F6F2E9</color>
+    <!-- Deep green: the start screen in both themes (008 R15), and the icon's gradient (008 R14). -->
+    <color name="start_background">#1F4A36</color>
+    <color name="icon_start">#2A5E47</color>
+    <color name="icon_end">#1A3D2D</color>
     <!-- The Today widget (007 R2, R11): the logo's green and gold, its own colours and not the theme's. -->
     <color name="widget_start">#33735A</color>
     <color name="widget_end">#1F4A36</color>
@@ -19,6 +19,4 @@
     <color name="tile_open">#12F6F1E4</color>
     <color name="tile_open_line">#42F6F1E4</color>
     <color name="tile_open_text">#E0F6F1E4</color>
-    <color name="widget_emblem_gold">#E4BF6A</color>
-    <color name="widget_emblem_cream">#F6F1E4</color>
 </resources>

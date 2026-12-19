@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The arch for Android's own start screen, at 90 % so the circle it shows in never cuts a block (008 R15). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.053334"
+        android:scaleY="0.053334"
+        android:translateX="1.1997"
+        android:translateY="11.2703">
+        <group
+            android:pivotX="525"
+            android:pivotY="1108"
+            android:rotation="-10">
+            <path
+                android:fillColor="#4E9070"
+                android:pathData="M491.8 1074.8h66.4v66.4h-66.4Z"
+                android:strokeColor="#4E9070"
+                android:strokeLineJoin="round"
+                android:strokeWidth="21.6" />
+        </group>
+        <group
+            android:pivotX="648"
+            android:pivotY="1008"
+            android:rotation="14">
+            <path
+                android:fillColor="#62A383"
+                android:pathData="M598.8 958.8h98.4v98.4h-98.4Z"
+                android:strokeColor="#62A383"
+                android:strokeLineJoin="round"
+                android:strokeWidth="21.6" />
+        </group>
+        <path
+            android:fillColor="#7DB898"
+            android:pathData="M756.6 872.5L640.4 794.2A422.0 422.0 0 0 0 597.4 888.5L732.8 924.8A282.0 282.0 0 0 1 756.6 872.5Z"
+            android:strokeColor="#7DB898"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#9CCBB1"
+            android:pathData="M869.1 765.2L806.0 623.4A437.0 437.0 0 0 0 709.6 688.4L817.4 800.1A282.0 282.0 0 0 1 869.1 765.2Z"
+            android:strokeColor="#9CCBB1"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#E4BF6A"
+            android:pathData="M1045.8 736.7L1091.3 539.7A484.0 484.0 0 0 0 908.7 539.7L954.2 736.7A282.0 282.0 0 0 1 1045.8 736.7Z"
+            android:strokeColor="#E4BF6A"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#E4BF6A"
+            android:pathData="M1240.0 867.0L1411.5 775.8A476.0 476.0 0 0 0 1202.4 584.2L1126.5 763.0A282.0 282.0 0 0 1 1240.0 867.0Z"
+            android:strokeColor="#E4BF6A"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#3A3A24"
+            android:pathData="M1247.4 838.3L1380.5 767.4A454.0 454.0 0 0 0 1213.5 614.3L1154.5 753.2A304.0 304.0 0 0 1 1247.4 838.3Z"
+            android:strokeColor="#3A3A24"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#8CC5A6"
+            android:pathData="M1282.0 1135.0L1484.0 1135.0L1484.0 1015.0A484.0 484.0 0 0 0 1467.8 890.8L1274.4 949.9A282.0 282.0 0 0 1 1282.0 1015.0Z"
+            android:strokeColor="#8CC5A6"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#21402F"
+            android:pathData="M1304.0 1113.0L1462.0 1113.0L1462.0 1015.0A462.0 462.0 0 0 0 1451.8 918.6L1299.9 965.0A304.0 304.0 0 0 1 1304.0 1015.0Z"
+            android:strokeColor="#21402F"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+    </group>
+</vector>

@@ -57,6 +57,7 @@ fun HabitsScreenContent(state: HabitsUiState, onRetry: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.tab_habits), fontSize = 24.sp, fontWeight = FontWeight.Bold) },
+                actions = { BrandMark(end = 12.dp) }, // the bar keeps 4 dp of its own
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },

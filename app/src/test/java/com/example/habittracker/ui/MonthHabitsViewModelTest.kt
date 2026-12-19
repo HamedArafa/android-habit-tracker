@@ -57,10 +57,14 @@ class MonthHabitsViewModelTest {
         data: TrackerData = canvas,
         clock: MutableClock = MutableClock(dec13),
         store: MemoryStore = MemoryStore(data),
+        // The month on Month's screen, which is a past one only while older days are unlocked (008 R20, R22).
         editing: MutableStateFlow<YearMonth?> = MutableStateFlow(null),
+        unlocked: Boolean = true,
     ): MonthHabitsViewModel {
         val ids = generateSequence(1) { it + 1 }.map { "id$it" }.iterator()
-        val vm = MonthHabitsViewModel(HabitRepository(store, backgroundScope), editing, clock, { ids.next() }, clockPollMillis = 1_000)
+        val vm = MonthHabitsViewModel(
+            HabitRepository(store, backgroundScope), editing, MutableStateFlow(unlocked), clock, { ids.next() }, clockPollMillis = 1_000,
+        )
         vm.uiState.launchIn(backgroundScope)
         runCurrent()
         return vm

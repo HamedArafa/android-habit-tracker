@@ -22,11 +22,14 @@ data class DayRow(
     val date: LocalDate,
     val isToday: Boolean,
     val isFuture: Boolean,
-    /** One of the last three days, or a day up to today of a month being edited (004 R4, R7). */
+    /** One of the last three days, or any day up to today while older days are unlocked (004 R4, R7, 008 R22). */
     val isEditable: Boolean,
     /** Ids of habits ticked that day. */
     val completed: Set<String>,
-)
+) {
+    /** A day up to today that can't be ticked until older days are unlocked (008 R18). */
+    val isLocked: Boolean get() = !isFuture && !isEditable
+}
 
 sealed interface MonthUiState {
     data object Loading : MonthUiState
@@ -39,13 +42,21 @@ sealed interface MonthUiState {
         /** Every day of the month, including days still to come. */
         val days: List<DayRow>,
         val isCurrentMonth: Boolean,
-        /** Every day up to today can be changed, and a past month's habits too (004 R5 to R7). */
-        val isEditing: Boolean,
+        /** Older days are unlocked, in every month: every day up to today can be ticked, and a past month's habits
+         *  changed (008 R18, R22). */
+        val isUnlocked: Boolean,
         val canGoToNextMonth: Boolean,
         /** There is no habit at all, in no month: an empty month offers to create the first one (006 R10). */
         val hasNoHabits: Boolean,
         val saveFailed: Boolean,
     ) : MonthUiState {
+        /** The + and the habits' names open this month's habits: always in the current month, and in a past month
+         *  while older days are unlocked (004 R6, 008 R20). */
+        val canManageHabits: Boolean get() = isCurrentMonth || isUnlocked
+
+        /** The mark at the end of the top bar, except before the first habit, where the whole logo shows (008 R24). */
+        val showsMark: Boolean get() = !(isCurrentMonth && hasNoHabits)
+
         /**
          * Per habit, the days it was ticked as a percentage of the month's finished days, so without today
          * (005 R6). Counted from the 1st for every habit (005 R10). Null on the 1st: no day is finished.
@@ -57,9 +68,6 @@ sealed interface MonthUiState {
                 habit.id to (100.0 * finished.count { habit.id in it.completed } / finished.size).roundToInt()
             }
         }
-
-        /** Ticks of today, only while showing the current month (the Today banner, 006 R17). */
-        val todayDone: Set<String>? get() = days.firstOrNull { it.isToday }?.completed
     }
 }
 
@@ -73,25 +81,28 @@ class MonthViewModel(
     /** null = "follow the current month" (so a month rollover moves the user along). */
     private val selectedMonth = MutableStateFlow<YearMonth?>(null)
 
-    private val _editing = MutableStateFlow<YearMonth?>(null)
+    /** The month on screen; null while it is the current month, which it then follows. */
+    val shownMonth: StateFlow<YearMonth?> = selectedMonth.asStateFlow()
+
+    private val _unlocked = MutableStateFlow(false)
 
     /**
-     * The month being edited, if any (004 R5). Only kept here, in memory: it survives rotation and the
-     * other screens, and is off when the app starts again (004 R10).
+     * Older days are unlocked, in every month (008 R22). Only kept here, in memory: it survives rotation, the
+     * other screens, other months and midnight, and is off when the app starts again.
      */
-    val editing: StateFlow<YearMonth?> = _editing.asStateFlow()
+    val unlocked: StateFlow<Boolean> = _unlocked.asStateFlow()
 
     val uiState: StateFlow<MonthUiState> = combine(
         repository.state,
         repository.saveFailed,
         selectedMonth,
-        editing,
+        unlocked,
         todayFlow(clock, clockPollMillis),
-    ) { repoState, saveFailed, selected, editing, today ->
+    ) { repoState, saveFailed, selected, unlocked, today ->
         when (repoState) {
             RepositoryState.Loading -> MonthUiState.Loading
             RepositoryState.LoadFailed -> MonthUiState.LoadFailed
-            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, selected, editing, today)
+            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, selected, unlocked, today)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MonthUiState.Loading)
 
@@ -110,30 +121,27 @@ class MonthViewModel(
         if (viewed < current) show(viewed.plusMonths(1), current)
     }
 
-    /** Opening another month ends editing (004 R10). */
+    /** Opening another month keeps older days unlocked (008 R22, which changes 004 R10). */
     private fun show(month: YearMonth, current: YearMonth) {
-        _editing.value = null
         selectedMonth.value = month.takeIf { it < current }
     }
 
-    /** Edits the month on screen. It stays on screen even if the next month starts meanwhile. */
-    fun startEditing() {
-        val month = viewedMonth(YearMonth.from(today()))
-        selectedMonth.value = month
-        _editing.value = month
+    fun unlock() {
+        _unlocked.value = true
     }
 
-    fun stopEditing() {
-        val current = YearMonth.from(today())
-        _editing.value = null
-        selectedMonth.value = viewedMonth(current).takeIf { it < current }
+    fun lock() {
+        _unlocked.value = false
     }
 
     /** Days that can't be changed are rejected by the rules, not just hidden by the UI. */
     fun setCompleted(date: LocalDate, habitId: String, completed: Boolean) {
         val today = today()
-        repository.apply { HabitRules.setCompleted(it, today, date, habitId, completed, editing.value) }
+        repository.apply { HabitRules.setCompleted(it, today, date, habitId, completed, unlockedMonth(YearMonth.from(date))) }
     }
+
+    /** The rules open a month while it is "being edited" (004); unlocked, that is every month (008 R22). */
+    private fun unlockedMonth(month: YearMonth): YearMonth? = month.takeIf { unlocked.value }
 
     fun retryLoad() = repository.reload()
 
@@ -141,7 +149,7 @@ class MonthViewModel(
         data: TrackerData,
         saveFailed: Boolean,
         selected: YearMonth?,
-        editing: YearMonth?,
+        unlocked: Boolean,
         today: LocalDate,
     ): MonthUiState.Ready {
         val currentMonth = YearMonth.from(today)
@@ -154,7 +162,7 @@ class MonthViewModel(
                 date = date,
                 isToday = date == today,
                 isFuture = date.isAfter(today),
-                isEditable = HabitRules.isEditable(today, date, editing),
+                isEditable = HabitRules.isEditable(today, date, month.takeIf { unlocked }),
                 completed = byDate[date].orEmpty().toSet(),
             )
         }
@@ -164,7 +172,7 @@ class MonthViewModel(
             habits = data.habitsFor(month),
             days = days,
             isCurrentMonth = month == currentMonth,
-            isEditing = month == editing,
+            isUnlocked = unlocked,
             canGoToNextMonth = month < currentMonth,
             hasNoHabits = data.habits.isEmpty(),
             saveFailed = saveFailed,

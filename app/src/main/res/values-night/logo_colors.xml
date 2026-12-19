@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From design/logo-bina/logo-dark.svg (008 R2). -->
+<resources>
+    <color name="logo_block_1">#4E9070</color>
+    <color name="logo_block_2">#62A383</color>
+    <color name="logo_block_3">#7DB898</color>
+    <color name="logo_block_4">#9CCBB1</color>
+    <color name="logo_block_5">#E4BF6A</color>
+    <color name="logo_block_6">#E4BF6A</color>
+    <color name="logo_block_7">#3A3A24</color>
+    <color name="logo_block_8">#8CC5A6</color>
+    <color name="logo_block_9">#21402F</color>
+    <color name="logo_name">#F6F1E4</color>
+</resources>

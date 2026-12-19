@@ -1,6 +1,6 @@
 <resources>
-    <!-- The logo's words, in every language of the phone (006 R6) -->
-    <string name="app_name" translatable="false">وقل اعملوا</string>
+    <!-- The name, in every language of the phone: it is a name, not a word to translate (008 R9) -->
+    <string name="app_name" translatable="false">بناء</string>
 
     <!-- Shared -->
     <string name="loading_failed">Couldn\'t read your saved data. Nothing has been changed.</string>
@@ -16,23 +16,26 @@
     <string name="next_month">Next month</string>
     <string name="track_habits_for">Track habits for %1$s</string>
     <string name="date_header">Day</string>
+    <string name="add_or_remove_habits">Add or remove %1$s habits</string>
+    <string name="habit_header_description">%1$s, habit. Opens %2$s habits</string>
     <string name="no_percentage">–</string>
     <string name="completion_description">%1$s, %2$s of days</string>
     <string name="no_completion_description">%1$s, no finished days yet</string>
-    <string name="empty_past_month">No habits were tracked in this month.</string>
     <string name="cell_description">%1$s, %2$s</string>
     <string name="cell_done">Done</string>
     <string name="cell_not_done">Not done</string>
-    <string name="last_days_editable">The last 3 days can be edited</string>
-    <string name="edit">Edit</string>
-    <string name="edit_month">Edit %1$s</string>
-    <string name="full_edit">Full edit</string>
-    <string name="full_edit_month">Full edit of %1$s</string>
-    <string name="editing_month">Editing %1$s</string>
     <string name="done">Done</string>
     <string name="today_title">Today · %1$s</string>
-    <string name="today_description">Today, %1$s. Done today: %2$s. Not done yet: %3$s.</string>
-    <string name="today_none">none</string>
+
+    <!-- Older days (008 R18, R22) -->
+    <string name="older_days_locked">Older days are locked</string>
+    <string name="unlock">Unlock</string>
+    <string name="editing_older_days">Editing older days</string>
+    <string name="unlock_older_days">Unlock older days</string>
+    <string name="lock_older_days">Lock older days</string>
+    <string name="past_month_no_habits">%1$s had no habits</string>
+    <string name="past_month_no_habits_locked">To add some, unlock older days with the lock, then tap +.</string>
+    <string name="past_month_no_habits_unlocked">Tap + to add some.</string>
 
     <!-- Empty month (003 R13, 006 R10) -->
     <string name="first_habit_title">What habits do you want to keep up?</string>
@@ -105,8 +108,8 @@
     <string name="rename_hint">The new name shows in every month, including past ones.</string>
 
     <!-- The Today widget (007) -->
-    <string name="widget_name">Today</string>
-    <string name="widget_description">Tick today\'s habits from your home screen</string>
+    <string name="widget_name">Today\'s habits</string>
+    <string name="widget_description">Tick off your habits in one tap</string>
     <string name="widget_title_description">%1$s. Open %2$s</string>
     <string name="widget_tile_done">%1$s, done today</string>
     <string name="widget_tile_open">%1$s, not done yet</string>

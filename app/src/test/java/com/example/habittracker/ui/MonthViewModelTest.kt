@@ -44,6 +44,9 @@ class MonthViewModelTest {
 
     private fun MonthViewModel.ready() = uiState.value as MonthUiState.Ready
 
+    /** Today's row: what used to be the Today banner (006 R17), which 008 R21 removed. */
+    private fun MonthViewModel.todayDone() = ready().days.firstOrNull { it.isToday }?.completed
+
     @Test fun `starts loading then shows data`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
         assertEquals(MonthUiState.Loading, vm.uiState.value)
@@ -74,10 +77,10 @@ class MonthViewModelTest {
         vm.setCompleted(dec7, "quran", true)
         runCurrent()
         assertEquals(setOf("quran"), vm.ready().days.single { it.isToday }.completed)
-        assertEquals(setOf("quran"), vm.ready().todayDone)
+        assertEquals(setOf("quran"), vm.todayDone())
         vm.setCompleted(dec7, "quran", false)
         runCurrent()
-        assertEquals(emptySet<String>(), vm.ready().todayDone)
+        assertEquals(emptySet<String>(), vm.todayDone())
     }
 
     @Test fun `toggling an older or future day is ignored`() = runTest {
@@ -134,7 +137,7 @@ class MonthViewModelTest {
         assertEquals(YearMonth.of(2026, 11), vm.ready().month)
         assertTrue(vm.ready().canGoToNextMonth)
         assertFalse(vm.ready().isCurrentMonth)
-        assertNull(vm.ready().todayDone) // no Today banner on a past month
+        assertNull(vm.todayDone()) // no Today banner on a past month
         assertTrue(vm.ready().days.none { it.isEditable })
 
         vm.previousMonth(); runCurrent()
@@ -193,12 +196,12 @@ class MonthViewModelTest {
         val vm = vm(decData, MutableClock(dec7))
         runCurrent()
         vm.setCompleted(dec7, "ddia", true); runCurrent()
-        assertEquals(listOf(false, true), vm.ready().habits.map { it.id in vm.ready().todayDone!! })
+        assertEquals(listOf(false, true), vm.ready().habits.map { it.id in vm.todayDone()!! })
         vm.setCompleted(dec7.minusDays(1), "quran", true); runCurrent()
-        assertEquals(setOf("ddia"), vm.ready().todayDone)
+        assertEquals(setOf("ddia"), vm.todayDone())
         vm.setCompleted(dec7, "quran", true); runCurrent()
         assertEquals(listOf("quran", "ddia"), vm.ready().habits.map { it.id })
-        assertEquals(setOf("quran", "ddia"), vm.ready().todayDone)
+        assertEquals(setOf("quran", "ddia"), vm.todayDone())
     }
 
     @Test fun `at midnight the banner starts again with nothing ticked`() = runTest {
@@ -208,7 +211,7 @@ class MonthViewModelTest {
         vm.setCompleted(dec7, "quran", true); runCurrent()
         clock.set(dec7.plusDays(1), hour = 0)
         advanceTimeBy(1_500)
-        assertEquals(emptySet<String>(), vm.ready().todayDone)
+        assertEquals(emptySet<String>(), vm.todayDone())
     }
 
     @Test fun `006 AC7 - a removed habit's column doesn't come back when the month has ended`() = runTest {
@@ -228,64 +231,65 @@ class MonthViewModelTest {
         assertEquals(listOf(ddia), vm.ready().habits)
     }
 
-    @Test fun `004 AC10 - editing the current month opens its days up to today`() = runTest {
+    @Test fun `004 AC10 - unlocking opens the current month's days up to today`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
         runCurrent()
-        assertFalse(vm.ready().isEditing)
-        vm.startEditing(); runCurrent()
-        assertTrue(vm.ready().isEditing)
+        assertFalse(vm.ready().isUnlocked)
+        vm.unlock(); runCurrent()
+        assertTrue(vm.ready().isUnlocked)
         assertEquals((1..7).map { dec.atDay(it) }, vm.ready().days.filter { it.isEditable }.map { it.date })
         vm.setCompleted(dec.atDay(1), "quran", true)
         vm.setCompleted(dec.atDay(8), "quran", true)
         runCurrent()
         assertEquals(listOf(dec.atDay(1)), vm.ready().days.filter { it.completed.isNotEmpty() }.map { it.date })
-        vm.stopEditing(); runCurrent()
-        assertFalse(vm.ready().isEditing)
+        vm.lock(); runCurrent()
+        assertFalse(vm.ready().isUnlocked)
         vm.setCompleted(dec.atDay(1), "quran", false); runCurrent()
         assertEquals(setOf("quran"), vm.ready().days[0].completed)
     }
 
-    @Test fun `004 AC14 - opening another month ends editing`() = runTest {
+    @Test fun `008 AC11 - opening another month keeps older days unlocked, which changes 004 AC14`() = runTest {
         val nov = YearMonth.of(2026, 11)
-        val vm = vm(decData, MutableClock(dec7))
+        val vm = vm(decData.copy(links = decData.links + (nov to listOf("quran"))), MutableClock(dec7))
         runCurrent()
-        vm.previousMonth(); vm.startEditing(); runCurrent()
-        assertTrue(vm.ready().isEditing && vm.ready().month == nov)
+        vm.unlock(); vm.previousMonth(); runCurrent()
+        assertTrue(vm.ready().isUnlocked && vm.ready().month == nov)
+        assertTrue(vm.ready().days.all { it.isEditable })
+        vm.setCompleted(nov.atDay(10), "quran", true); runCurrent()
+        assertEquals(setOf("quran"), vm.ready().days[9].completed)
         vm.nextMonth(); runCurrent()
-        assertFalse(vm.ready().isEditing)
-        vm.previousMonth(); runCurrent()
-        assertEquals(nov, vm.ready().month)
-        assertFalse(vm.ready().isEditing)
-        assertNull(vm.editing.value)
+        assertTrue(vm.ready().isUnlocked)
+        assertTrue(vm.unlocked.value)
     }
 
-    @Test fun `trying to go past the current month doesn't end editing`() = runTest {
+    @Test fun `trying to go past the current month doesn't lock older days`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
         runCurrent()
-        vm.startEditing(); vm.nextMonth(); runCurrent()
-        assertTrue(vm.ready().isEditing)
+        vm.unlock(); vm.nextMonth(); runCurrent()
+        assertTrue(vm.ready().isUnlocked)
     }
 
-    @Test fun `a month being edited stays on screen when the next one starts`() = runTest {
+    @Test fun `008 R22 - older days stay unlocked past midnight, and the new month is followed`() = runTest {
         val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
         val vm = vm(decData, clock)
         runCurrent()
-        vm.startEditing(); runCurrent()
+        vm.unlock(); runCurrent()
         clock.set(LocalDate.of(2027, 1, 1), hour = 0)
         advanceTimeBy(1_500)
-        assertEquals(dec, vm.ready().month)
-        assertTrue(vm.ready().isEditing && !vm.ready().isCurrentMonth)
-        vm.stopEditing(); runCurrent()
-        assertEquals(dec, vm.ready().month) // Done doesn't jump either
-        vm.nextMonth(); runCurrent()
-        assertTrue(vm.ready().isCurrentMonth)
+        assertEquals(YearMonth.of(2027, 1), vm.ready().month)
+        assertTrue(vm.ready().isUnlocked && vm.ready().isCurrentMonth)
+        vm.previousMonth(); runCurrent()
+        assertTrue(vm.ready().days.all { it.isEditable }) // all of December
+        vm.lock(); runCurrent()
+        assertEquals(dec, vm.ready().month) // Done doesn't jump
+        assertEquals(listOf(30, 31), vm.ready().days.filter { it.isEditable }.map { it.date.dayOfMonth })
     }
 
     @Test fun `after Done the current month is followed again`() = runTest {
         val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
         val vm = vm(decData, clock)
         runCurrent()
-        vm.startEditing(); vm.stopEditing()
+        vm.unlock(); vm.lock()
         clock.set(LocalDate.of(2027, 1, 1), hour = 0)
         advanceTimeBy(1_500)
         assertEquals(YearMonth.of(2027, 1), vm.ready().month)
@@ -296,14 +300,14 @@ class MonthViewModelTest {
         runCurrent()
         vm.previousMonth(); runCurrent()
         assertEquals(listOf(30, 31), vm.ready().days.filter { it.isEditable }.map { it.date.dayOfMonth })
-        assertFalse(vm.ready().isEditing)
+        assertFalse(vm.ready().isUnlocked)
     }
 
     @Test fun `ticking while data is still loading is ignored`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
         vm.setCompleted(dec7, "quran", true)
         runCurrent()
-        assertEquals(emptySet<String>(), vm.ready().todayDone)
+        assertEquals(emptySet<String>(), vm.todayDone())
     }
 
     // ---- completion percentages (005 R6, R9, R10) --------------------------------------------
@@ -328,7 +332,7 @@ class MonthViewModelTest {
         runCurrent()
         assertEquals(mapOf("quran" to 14, "ddia" to 36), vm.ready().completion)
         vm.setCompleted(dec.atDay(15), "quran", true); runCurrent()
-        assertEquals(setOf("quran"), vm.ready().todayDone)
+        assertEquals(setOf("quran"), vm.todayDone())
         assertEquals(mapOf("quran" to 14, "ddia" to 36), vm.ready().completion)
     }
 
@@ -359,9 +363,9 @@ class MonthViewModelTest {
         assertEquals(mapOf("quran" to 100, "ddia" to 0), completionOn(dec.atDay(2), ticked(dec, listOf(1))))
     }
 
-    @Test fun `005 AC14 - editing a past month changes that habit's percentage at once`() = runTest {
+    @Test fun `005 AC14 - ticking in an unlocked past month changes that habit's percentage at once`() = runTest {
         val vm = vm(ticked(nov, 1..27, 1..3), MutableClock(dec.atDay(15)))
-        runCurrent(); vm.previousMonth(); vm.startEditing(); runCurrent()
+        runCurrent(); vm.previousMonth(); vm.unlock(); runCurrent()
         assertEquals(mapOf("quran" to 90, "ddia" to 10), vm.ready().completion)
         vm.setCompleted(nov.atDay(28), "quran", true); runCurrent()
         assertEquals(mapOf("quran" to 93, "ddia" to 10), vm.ready().completion)

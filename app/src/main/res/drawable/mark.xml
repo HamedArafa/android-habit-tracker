@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The arch at the end of every screen's top bar (008 R24). From design/logo-bina/mark-light.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="38dp"
+    android:height="24dp"
+    android:viewportWidth="1080"
+    android:viewportHeight="690">
+    <group
+        android:scaleX="1"
+        android:scaleY="1"
+        android:translateX="-450"
+        android:translateY="-490">
+        <group
+            android:pivotX="525"
+            android:pivotY="1108"
+            android:rotation="-10">
+            <path
+                android:fillColor="#1F4A36"
+                android:pathData="M491.8 1074.8h66.4v66.4h-66.4Z"
+                android:strokeColor="#1F4A36"
+                android:strokeLineJoin="round"
+                android:strokeWidth="21.6" />
+        </group>
+        <group
+            android:pivotX="648"
+            android:pivotY="1008"
+            android:rotation="14">
+            <path
+                android:fillColor="#2F6B4F"
+                android:pathData="M598.8 958.8h98.4v98.4h-98.4Z"
+                android:strokeColor="#2F6B4F"
+                android:strokeLineJoin="round"
+                android:strokeWidth="21.6" />
+        </group>
+        <path
+            android:fillColor="#3F8466"
+            android:pathData="M756.6 872.5L640.4 794.2A422.0 422.0 0 0 0 597.4 888.5L732.8 924.8A282.0 282.0 0 0 1 756.6 872.5Z"
+            android:strokeColor="#3F8466"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#5E9E7C"
+            android:pathData="M869.1 765.2L806.0 623.4A437.0 437.0 0 0 0 709.6 688.4L817.4 800.1A282.0 282.0 0 0 1 869.1 765.2Z"
+            android:strokeColor="#5E9E7C"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#D6A94E"
+            android:pathData="M1045.8 736.7L1091.3 539.7A484.0 484.0 0 0 0 908.7 539.7L954.2 736.7A282.0 282.0 0 0 1 1045.8 736.7Z"
+            android:strokeColor="#D6A94E"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#C99A3E"
+            android:pathData="M1240.0 867.0L1411.5 775.8A476.0 476.0 0 0 0 1202.4 584.2L1126.5 763.0A282.0 282.0 0 0 1 1240.0 867.0Z"
+            android:strokeColor="#C99A3E"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#F3E4BC"
+            android:pathData="M1245.5 846.1L1389.1 769.6A460.0 460.0 0 0 0 1210.5 606.0L1146.9 755.7A298.0 298.0 0 0 1 1245.5 846.1Z"
+            android:strokeColor="#F3E4BC"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#3F8466"
+            android:pathData="M1282.0 1135.0L1484.0 1135.0L1484.0 1015.0A484.0 484.0 0 0 0 1467.8 890.8L1274.4 949.9A282.0 282.0 0 0 1 1282.0 1015.0Z"
+            android:strokeColor="#3F8466"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+        <path
+            android:fillColor="#D9E8DE"
+            android:pathData="M1298.0 1119.0L1468.0 1119.0L1468.0 1015.0A468.0 468.0 0 0 0 1456.3 911.0L1293.0 960.9A298.0 298.0 0 0 1 1298.0 1015.0Z"
+            android:strokeColor="#D9E8DE"
+            android:strokeLineJoin="round"
+            android:strokeWidth="36.0" />
+    </group>
+</vector>

@@ -4,10 +4,10 @@
         <item name="android:windowBackground">@color/app_background</item>
     </style>
 
-    <!-- Until the first frame (006 R14). MainActivity then switches to Theme.HabitTracker. -->
+    <!-- Until the first frame (006 R14, 008 R15). MainActivity then switches to Theme.HabitTracker. -->
     <style name="Theme.HabitTracker.Start">
         <item name="android:windowBackground">@drawable/start_screen</item>
-        <item name="android:statusBarColor">@color/app_background</item>
-        <item name="android:windowLightStatusBar">@bool/light_background</item>
+        <item name="android:statusBarColor">@color/start_background</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

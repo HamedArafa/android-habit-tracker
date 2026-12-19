@@ -33,7 +33,7 @@ data class Unlinked(
 
 /** What Create or Track in the Create habit sheet led to. */
 sealed interface CreateResult {
-    /** [trackedIn] is the month that was current, or being edited, when the button was tapped (006 R16). */
+    /** [trackedIn] is the month that was being managed when the button was tapped (006 R16). */
     data class Created(val habit: Habit, val trackedIn: YearMonth) : CreateResult
     data class Rejected(val error: HabitError) : CreateResult
 }
@@ -42,7 +42,7 @@ sealed interface MonthHabitsUiState {
     data object Loading : MonthHabitsUiState
     data object LoadFailed : MonthHabitsUiState
     data class Ready(
-        /** The current month, or the past month being edited (004 R6). */
+        /** The month on Month's screen: the current one, or a past one (008 R20). */
         val month: YearMonth,
         val currentMonth: YearMonth,
         /** In column order. */
@@ -67,13 +67,14 @@ sealed interface MonthHabitsUiState {
 
 /**
  * Managing the habits of one month: creating, renaming, deleting, tracking and no longer tracking them
- * (006 R1 to R3). That is the month in [editing], which is [MonthViewModel.editing], or else the current
- * month (004 R6). For the "<Month> habits" screen, and for the first habit, which is created on Month
- * (006 R10).
+ * (006 R1 to R3). That is the month on Month's screen, [MonthViewModel.shownMonth], or else the current month. A
+ * past month's habits only change while older days are unlocked, [MonthViewModel.unlocked] (004 R6, 008 R20,
+ * R22). For the "<Month> habits" screen, and for the first habit, which is created on Month (006 R10).
  */
 class MonthHabitsViewModel(
     private val repository: HabitRepository,
-    private val editing: StateFlow<YearMonth?> = MutableStateFlow(null),
+    private val shownMonth: StateFlow<YearMonth?> = MutableStateFlow(null),
+    private val unlocked: StateFlow<Boolean> = MutableStateFlow(false),
     private val clock: Clock = Clock.systemDefaultZone(),
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     clockPollMillis: Long = 30_000,
@@ -82,37 +83,43 @@ class MonthHabitsViewModel(
     val uiState: StateFlow<MonthHabitsUiState> = combine(
         repository.state,
         repository.saveFailed,
-        editing,
+        shownMonth,
         todayFlow(clock, clockPollMillis),
-    ) { repoState, saveFailed, editing, today ->
+    ) { repoState, saveFailed, shown, today ->
         when (repoState) {
             RepositoryState.Loading -> MonthHabitsUiState.Loading
             RepositoryState.LoadFailed -> MonthHabitsUiState.LoadFailed
-            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, monthFor(editing, today), today)
+            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, monthFor(shown, today), today)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MonthHabitsUiState.Loading)
 
     private fun today() = LocalDate.now(clock)
 
-    /** A clock that moved back can leave a month that hasn't started in [editing]; it isn't shown. */
-    private fun monthFor(editing: YearMonth?, today: LocalDate): YearMonth {
+    /** A clock that moved back can leave a month that hasn't started in [shownMonth]; it isn't shown. */
+    private fun monthFor(shown: YearMonth?, today: LocalDate): YearMonth {
         val current = YearMonth.from(today)
-        return editing?.takeIf { it < current } ?: current
+        return shown?.takeIf { it < current } ?: current
     }
+
+    /**
+     * The rules change a past month's habits only while it is "being edited" (004 R6). That is the month
+     * managed here, while older days are unlocked (008 R22).
+     */
+    private val editing: YearMonth? get() = monthFor(shownMonth.value, today()).takeIf { unlocked.value }
 
     /** Creates a habit that the month tracks, as its last column (006 R1). */
     fun createHabit(name: String): CreateResult {
         val id = idGenerator()
-        return add(id) { data, today, month -> HabitRules.createHabit(data, today, month, id, name, editing.value) }
+        return add(id) { data, today, month -> HabitRules.createHabit(data, today, month, id, name, editing) }
     }
 
     /** Track in the Create habit sheet: uses a habit that exists again, with its checkmarks (006 R13). */
     fun trackFromSheet(id: String): CreateResult =
-        add(id) { data, today, month -> HabitRules.link(data, today, month, id, editing.value) }
+        add(id) { data, today, month -> HabitRules.link(data, today, month, id, editing) }
 
     private fun add(id: String, rule: (TrackerData, LocalDate, YearMonth) -> Outcome): CreateResult {
         val today = today()
-        val month = monthFor(editing.value, today)
+        val month = monthFor(shownMonth.value, today)
         var habit: Habit? = null
         val error = repository.apply { data ->
             rule(data, today, month).also { if (it is Outcome.Ok) habit = it.data.habit(id) }
@@ -126,20 +133,20 @@ class MonthHabitsViewModel(
      */
     fun link(id: String, newName: String? = null): HabitError? {
         val today = today()
-        val month = monthFor(editing.value, today)
+        val month = monthFor(shownMonth.value, today)
         return repository.apply { data ->
             (if (newName == null) Outcome.Ok(data) else HabitRules.renameHabit(data, id, newName))
-                .then { HabitRules.link(it, today, month, id, editing.value) }
+                .then { HabitRules.link(it, today, month, id, editing) }
         }
     }
 
     /** Removes from the month on screen. Returns what the snackbar needs, or null if nothing changed. */
     fun unlink(id: String): Unlinked? {
         val today = today()
-        val month = monthFor(editing.value, today)
+        val month = monthFor(shownMonth.value, today)
         var result: Unlinked? = null
         repository.apply { data ->
-            HabitRules.unlink(data, today, month, id, editing.value).also { outcome ->
+            HabitRules.unlink(data, today, month, id, editing).also { outcome ->
                 val position = data.linkedIds(month).indexOf(id)
                 val habit = data.habit(id)
                 if (outcome is Outcome.Ok && position >= 0 && habit != null) {
@@ -154,7 +161,7 @@ class MonthHabitsViewModel(
     fun undoUnlink(unlinked: Unlinked): HabitError? {
         val today = today()
         return repository.apply {
-            HabitRules.undoUnlink(it, today, unlinked.month, unlinked.id, unlinked.position, editing.value)
+            HabitRules.undoUnlink(it, today, unlinked.month, unlinked.id, unlinked.position, editing)
         }
     }
 

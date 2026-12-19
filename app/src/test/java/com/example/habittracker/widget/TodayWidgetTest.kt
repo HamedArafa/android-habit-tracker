@@ -83,7 +83,7 @@ class TodayWidgetTest {
         runCurrent()
         assertEquals(listOf("Water" to true, "Read" to true, "Walk" to false), repository.tiles())
         val ready = month.uiState.value as MonthUiState.Ready
-        assertEquals(setOf("water", "read"), ready.todayDone) // the banner
+        assertEquals(setOf("water", "read"), ready.days.single { it.isToday }.completed) // today's row
         assertTrue(ready.days.single { it.date == dec19 }.completed.contains("water")) // the grid
 
         assertNull(TodayWidgetModel.tick(repository, dec19, dec19, "water", done = false))

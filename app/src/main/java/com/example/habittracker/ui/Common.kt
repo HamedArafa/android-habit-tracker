@@ -22,6 +22,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +102,7 @@ internal fun CardItem(
     Column(
         modifier
             .then(outline)
+            .clip(shape(if (outlined) 17.dp else 18.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLowest, shape(if (outlined) 17.dp else 18.dp)),
     ) {
         content()
@@ -138,6 +143,19 @@ internal fun HabitRowLayout(name: String, subtitle: String, trailing: @Composabl
         }
         trailing()
     }
+}
+
+/**
+ * The arch at the end of a top bar: the app's quiet signature on every screen (008 R24). Not a button, and
+ * without a description, so TalkBack skips it. Never mirrored (006 R15). [end] puts it 16 dp from the screen's edge.
+ */
+@Composable
+internal fun BrandMark(end: Dp) {
+    Image(
+        painterResource(R.drawable.mark),
+        contentDescription = null,
+        Modifier.padding(start = 12.dp, end = end).size(width = 38.dp, height = 24.dp),
+    )
 }
 
 /** "October", or "October 2025" when it isn't this year. */

@@ -1,6 +1,8 @@
 package com.example.habittracker.ui
 
 import android.os.SystemClock
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +63,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,16 +72,26 @@ import com.example.habittracker.domain.DeletedHabit
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import java.time.YearMonth
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A second tap this soon could hit a habit that just moved under the finger (003 R8). */
 private const val MoveGuardMillis = 350L
 
+/** How long a habit opened from its name in Month stays tinted, before it fades (008 R20). */
+private const val HighlightMillis = 2_000L
+
+/**
+ * [focus] is a habit whose name was tapped in Month: it is scrolled into view and tinted for a moment, then
+ * [onFocusShown] is called so it happens once (008 R20).
+ */
 @Composable
-fun MonthHabitsScreen(viewModel: MonthHabitsViewModel, onBack: () -> Unit) {
+fun MonthHabitsScreen(viewModel: MonthHabitsViewModel, focus: String?, onFocusShown: () -> Unit, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     MonthHabitsScreenContent(
         state = state,
+        focus = focus,
+        onFocusShown = onFocusShown,
         onBack = onBack,
         onCreate = viewModel::createHabit,
         onTrackFromSheet = viewModel::trackFromSheet,
@@ -96,6 +109,8 @@ fun MonthHabitsScreen(viewModel: MonthHabitsViewModel, onBack: () -> Unit) {
 @Composable
 fun MonthHabitsScreenContent(
     state: MonthHabitsUiState,
+    focus: String?,
+    onFocusShown: () -> Unit,
     onBack: () -> Unit,
     onCreate: (String) -> CreateResult,
     onTrackFromSheet: (String) -> CreateResult,
@@ -167,6 +182,7 @@ fun MonthHabitsScreenContent(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back_to_month))
                     }
                 },
+                actions = { BrandMark(end = 12.dp) }, // the bar keeps 4 dp of its own
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -195,6 +211,8 @@ fun MonthHabitsScreenContent(
                 MonthHabitsUiState.LoadFailed -> LoadFailedMessage(onRetry)
                 is MonthHabitsUiState.Ready -> Sections(
                     state = state,
+                    focus = focus,
+                    onFocusShown = onFocusShown,
                     onLink = ::link,
                     onUnlink = ::unlink,
                     onRename = { endUndo(); renamingId = it.id },
@@ -217,6 +235,8 @@ fun MonthHabitsScreenContent(
 @Composable
 private fun Sections(
     state: MonthHabitsUiState.Ready,
+    focus: String?,
+    onFocusShown: () -> Unit,
     onLink: (String) -> Unit,
     onUnlink: (String) -> Unit,
     onRename: (Habit) -> Unit,
@@ -235,6 +255,23 @@ private fun Sections(
         Snapshot.withoutReadObservation {
             listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
         }
+    }
+
+    // The habit whose name was tapped in Month: in view, tinted sage with an emerald bar, then fading (008 R20).
+    var highlighted by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focus) {
+        val id = focus ?: return@LaunchedEffect
+        onFocusShown()
+        val index = state.linked.indexOfFirst { it.habit.id == id }
+        if (index < 0) return@LaunchedEffect
+        val row = index + 2 // after the hint and the section's title
+        val visible = listState.layoutInfo.visibleItemsInfo
+        if (visible.none { it.index == row && it.offset >= 0 && it.offset + it.size <= listState.layoutInfo.viewportEndOffset }) {
+            listState.scrollToItem(row, scrollOffset = -listState.layoutInfo.viewportSize.height / 3)
+        }
+        highlighted = id
+        delay(HighlightMillis)
+        highlighted = null
     }
 
     val lastMove = remember { longArrayOf(0L) }
@@ -268,18 +305,20 @@ private fun Sections(
             }
             itemsIndexed(state.linked, key = { _, row -> row.habit.id }) { index, row ->
                 CardItem(index, state.linked.size, Modifier.animateItem()) {
-                    HabitRowLayout(row.habit.name, row.status.monthText(state.currentMonth)) {
-                        RowMenu(
-                            row.habit,
-                            canDelete = row.habit.id !in state.usedIds,
-                            onRename = { onRename(row.habit) },
-                            onDelete = { onDelete(row.habit) },
-                        )
-                        MoveButton(
-                            painterResource(R.drawable.ic_remove),
-                            stringResource(R.string.stop_tracking_habit_in, row.habit.name, monthName),
-                            filled = false,
-                        ) { guarded { onUnlink(row.habit.id) } }
+                    Highlight(row.habit.id == highlighted) {
+                        HabitRowLayout(row.habit.name, row.status.monthText(state.currentMonth)) {
+                            RowMenu(
+                                row.habit,
+                                canDelete = row.habit.id !in state.usedIds,
+                                onRename = { onRename(row.habit) },
+                                onDelete = { onDelete(row.habit) },
+                            )
+                            MoveButton(
+                                painterResource(R.drawable.ic_remove),
+                                stringResource(R.string.stop_tracking_habit_in, row.habit.name, monthName),
+                                filled = false,
+                            ) { guarded { onUnlink(row.habit.id) } }
+                        }
                     }
                 }
             }
@@ -311,6 +350,23 @@ private fun Sections(
             }
         }
     }
+}
+
+/** Sage with an emerald bar at its start while [on], fading in and out. */
+@Composable
+private fun Highlight(on: Boolean, content: @Composable () -> Unit) {
+    val strength by animateFloatAsState(if (on) 1f else 0f, tween(if (on) 200 else 600), label = "highlight")
+    val tint = MaterialTheme.colorScheme.primaryContainer
+    val bar = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.drawBehind {
+            if (strength > 0f) {
+                drawRect(tint.copy(alpha = strength))
+                val width = 4.dp.toPx()
+                drawRect(bar.copy(alpha = strength), topLeft = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f, 0f), size = Size(width, size.height))
+            }
+        },
+    ) { content() }
 }
 
 @Composable

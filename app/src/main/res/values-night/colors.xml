@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="app_background">#1A1917</color>
-    <color name="logo_green">#8CC5A6</color>
-    <bool name="light_background">false</bool>
+    <!-- Deep green-black (008 R12). -->
+    <color name="app_background">#0F1B16</color>
     <!-- The Today widget: a deeper green and a softer gold (007 R11). -->
     <color name="widget_start">#1A3A2D</color>
     <color name="widget_end">#0E1F18</color>
@@ -15,6 +14,4 @@
     <color name="tile_open">#0FEDE6D3</color>
     <color name="tile_open_line">#33EDE6D3</color>
     <color name="tile_open_text">#D6EDE6D3</color>
-    <color name="widget_emblem_gold">#D6AF5C</color>
-    <color name="widget_emblem_cream">#EDE6D3</color>
 </resources>
