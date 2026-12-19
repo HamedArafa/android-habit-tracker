@@ -42,6 +42,11 @@ import com.example.habittracker.ui.Screen
 import com.example.habittracker.ui.theme.HabitTrackerTheme
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** The [Screen] to open on, by name. The Today widget sends it (007 R8). */
+        const val EXTRA_SCREEN = "screen"
+    }
+
     private val repository by lazy { (application as HabitTrackerApp).repository }
     private val viewModels: ViewModelProvider by lazy {
         ViewModelProvider(
@@ -61,9 +66,13 @@ class MainActivity : ComponentActivity() {
         setContent { HabitTrackerTheme { App() } }
     }
 
+    private fun startScreen(): Screen =
+        intent.getStringExtra(EXTRA_SCREEN)?.let { name -> Screen.entries.firstOrNull { it.name == name } } ?: Screen.Month
+
     @Composable
     private fun App() {
-        var screen by rememberSaveable { mutableStateOf(Screen.Month) } // always starts there (006 R10)
+        // Month, unless the Today widget asks for the month's habits (006 R10, 007 R8).
+        var screen by rememberSaveable { mutableStateOf(startScreen()) }
         val monthHabitsViewModel = viewModels[MonthHabitsViewModel::class.java]
 
         BackHandler(enabled = screen != Screen.Month) { screen = Screen.Month }

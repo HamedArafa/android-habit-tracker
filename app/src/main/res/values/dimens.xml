@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Where the launcher doesn't give its own widget corners (007 R11). -->
+    <dimen name="widget_radius">16dp</dimen>
+    <!-- Between tiles, so that a tap lands on one tile only (007 R4). -->
+    <dimen name="widget_gap">8dp</dimen>
+</resources>

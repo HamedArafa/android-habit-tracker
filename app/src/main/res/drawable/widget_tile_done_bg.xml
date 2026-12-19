@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ticked today: gold, with a thin light line along its top edge (007 R2). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:endColor="@color/tile_done_end"
+                android:startColor="@color/tile_done_start" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+    <item
+        android:height="1dp"
+        android:gravity="top|fill_horizontal"
+        android:left="10dp"
+        android:right="10dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/tile_done_highlight" />
+        </shape>
+    </item>
+</layer-list>

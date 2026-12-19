@@ -103,4 +103,15 @@
     <string name="error_duplicate">“%1$s” already exists.</string>
     <string name="rename_title">Rename habit</string>
     <string name="rename_hint">The new name shows in every month, including past ones.</string>
+
+    <!-- The Today widget (007) -->
+    <string name="widget_name">Today</string>
+    <string name="widget_description">Tick today\'s habits from your home screen</string>
+    <string name="widget_title_description">%1$s. Open %2$s</string>
+    <string name="widget_tile_done">%1$s, done today</string>
+    <string name="widget_tile_open">%1$s, not done yet</string>
+    <string name="widget_load_failed">Open %1$s to see your habits</string>
+    <string name="widget_example_1">Drink water</string>
+    <string name="widget_example_2">Read</string>
+    <string name="widget_example_3">Walk 30 min</string>
 </resources>

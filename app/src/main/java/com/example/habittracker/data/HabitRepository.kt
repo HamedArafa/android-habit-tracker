@@ -7,9 +7,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -45,6 +47,9 @@ class HabitRepository(
     private val _saveFailed = MutableStateFlow(false)
     val saveFailed: StateFlow<Boolean> = _saveFailed.asStateFlow()
 
+    /** The data that was last written, or tried to be. A failed save counts too: it won't be retried by itself. */
+    private val lastWrite = MutableStateFlow<TrackerData?>(null)
+
     private val lock = Any()
 
     init {
@@ -69,6 +74,15 @@ class HabitRepository(
         }
     }
 
+    /**
+     * Waits until the latest change has been written, or failed to be (007 R7). For callers that can be stopped
+     * soon after a change, such as the home screen widget. Returns at once while nothing has loaded.
+     */
+    suspend fun awaitSaved() {
+        combine(_state, lastWrite) { state, written -> state !is RepositoryState.Loaded || state.data === written }
+            .first { it }
+    }
+
     private suspend fun loadAndPersist() {
         val loaded = try {
             store.load()
@@ -76,6 +90,7 @@ class HabitRepository(
             _state.value = RepositoryState.LoadFailed
             return
         }
+        lastWrite.value = loaded
         _state.value = RepositoryState.Loaded(loaded)
         // Skip the just-loaded value (it's already on disk); save every later distinct change.
         // Skip by identity, not position: conflate() subscribes upstream asynchronously, so a change
@@ -92,6 +107,7 @@ class HabitRepository(
                 } catch (e: IOException) {
                     _saveFailed.value = true
                 }
+                lastWrite.value = data
             }
     }
 }

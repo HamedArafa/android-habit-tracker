@@ -7,4 +7,18 @@
     <color name="logo_gold">#C69941</color>
     <color name="logo_green">#2F6B4F</color>
     <bool name="light_background">true</bool>
+    <!-- The Today widget (007 R2, R11): the logo's green and gold, its own colours and not the theme's. -->
+    <color name="widget_start">#33735A</color>
+    <color name="widget_end">#1F4A36</color>
+    <color name="widget_glow">#4DE4BF6A</color>
+    <color name="widget_text">#F6F1E4</color>
+    <color name="tile_done_start">#E4BF6A</color>
+    <color name="tile_done_end">#C99A3E</color>
+    <color name="tile_done_text">#2B1F07</color>
+    <color name="tile_done_highlight">#59FFFFFF</color>
+    <color name="tile_open">#12F6F1E4</color>
+    <color name="tile_open_line">#42F6F1E4</color>
+    <color name="tile_open_text">#E0F6F1E4</color>
+    <color name="widget_emblem_gold">#E4BF6A</color>
+    <color name="widget_emblem_cream">#F6F1E4</color>
 </resources>

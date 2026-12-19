@@ -3,4 +3,18 @@
     <color name="app_background">#1A1917</color>
     <color name="logo_green">#8CC5A6</color>
     <bool name="light_background">false</bool>
+    <!-- The Today widget: a deeper green and a softer gold (007 R11). -->
+    <color name="widget_start">#1A3A2D</color>
+    <color name="widget_end">#0E1F18</color>
+    <color name="widget_glow">#33D4AD5A</color>
+    <color name="widget_text">#EDE6D3</color>
+    <color name="tile_done_start">#D6AF5C</color>
+    <color name="tile_done_end">#B88A36</color>
+    <color name="tile_done_text">#22180A</color>
+    <color name="tile_done_highlight">#59FFFFFF</color>
+    <color name="tile_open">#0FEDE6D3</color>
+    <color name="tile_open_line">#33EDE6D3</color>
+    <color name="tile_open_text">#D6EDE6D3</color>
+    <color name="widget_emblem_gold">#D6AF5C</color>
+    <color name="widget_emblem_cream">#EDE6D3</color>
 </resources>
