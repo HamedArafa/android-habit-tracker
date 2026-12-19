@@ -1,7 +1,6 @@
 package com.example.habittracker.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.Layout
@@ -51,7 +48,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -72,7 +68,6 @@ import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.time.YearMonth
 
 /** What confirming a [NameSheet] led to. */
 private sealed interface SheetResult {
@@ -83,43 +78,34 @@ private sealed interface SheetResult {
 }
 
 /**
- * The Create habit sheet: a name, and whether to track it in [month], the current one (005 R2). Offers to
- * restore an archived habit of that name (003 R17). It stays open, emptied, for the next habit (004 R2).
+ * The Create habit sheet, for the month in [state] (006 R16). Typing the name of a habit that the month
+ * doesn't track offers to track that one (006 R13). It stays open, emptied, for the next habit (004 R2).
  */
 @Composable
 fun CreateHabitSheet(
-    names: List<Habit>,
-    month: YearMonth,
-    onCreate: (name: String, track: Boolean) -> CreateResult,
-    onRestore: (id: String, track: Boolean) -> CreateResult,
+    state: MonthHabitsUiState.Ready,
+    onCreate: (name: String) -> CreateResult,
+    onTrack: (id: String) -> CreateResult,
     onDismiss: () -> Unit,
 ) {
     val resources = LocalContext.current.resources
-    // Ticked each time the sheet opens. While it stays open only the user changes it (005 R7).
-    var track by rememberSaveable { mutableStateOf(true) }
+    val monthName = monthLabel(state.month, state.currentMonth)
 
-    fun CreateResult.toSheet(notTracked: Int): SheetResult = when (this) {
+    fun CreateResult.toSheet(): SheetResult = when (this) {
         is CreateResult.Rejected -> SheetResult.Refused(error)
-        is CreateResult.Created -> SheetResult.Next(
-            if (trackedIn != null) resources.getString(R.string.sheet_tracked, habit.name, trackedIn.format(monthNameFormat))
-            else resources.getString(notTracked, habit.name),
-        )
+        is CreateResult.Created ->
+            SheetResult.Next(resources.getString(R.string.sheet_tracked, habit.name, monthLabel(trackedIn, state.currentMonth)))
     }
 
     NameSheet(
-        title = stringResource(R.string.create_habit),
+        title = stringResource(R.string.create_habit_for, monthName),
         confirm = stringResource(R.string.create),
-        names = names,
-        onConfirm = { onCreate(it, track).toSheet(R.string.sheet_created) },
+        names = state.names,
+        onConfirm = { onCreate(it).toSheet() },
         onDismiss = onDismiss,
-        onRestore = { onRestore(it.id, track).toSheet(R.string.sheet_restored) },
+        existing = ExistingHabits(monthName, state::tracks) { onTrack(it.id).toSheet() },
         needsText = true,
-    ) { button ->
-        SideBySideOrStacked(
-            { TrackCheckbox(stringResource(R.string.track_in_month, month.format(monthNameFormat)), track) { track = it } },
-            button,
-        )
-    }
+    ) { button -> Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { button() } }
 }
 
 @Composable
@@ -135,18 +121,28 @@ fun RenameHabitSheet(habit: Habit, names: List<Habit>, onRename: (String) -> Hab
         lastRow = { RenameHint(it) },
     )
 
-/** Only for older data, where a library habit can already have the archived habit's name (003 R17). */
+/**
+ * Only for older data, which can have two habits with one name: the month already tracks the other one, so
+ * [habit] first needs a name of its own (006, edge cases).
+ */
 @Composable
-fun RestoreWithNameSheet(habit: Habit, names: List<Habit>, onRestore: (String) -> HabitError?, onDismiss: () -> Unit) =
+fun TrackWithNameSheet(habit: Habit, names: List<Habit>, onTrack: (String) -> HabitError?, onDismiss: () -> Unit) =
     NameSheet(
-        title = stringResource(R.string.restore_title),
-        confirm = stringResource(R.string.restore),
+        title = stringResource(R.string.track_with_name_title),
+        confirm = stringResource(R.string.track),
         names = names.filter { it.id != habit.id },
-        onConfirm = { onRestore(it).closeOrRefuse() },
+        onConfirm = { onTrack(it).closeOrRefuse() },
         onDismiss = onDismiss,
         initial = habit.name,
         lastRow = { RenameHint(it) },
     )
+
+/** How the Create habit sheet deals with the name of a habit that exists (006 R13). */
+private class ExistingHabits(
+    val monthName: String,
+    val isTracked: (id: String) -> Boolean,
+    val onTrack: (Habit) -> SheetResult,
+)
 
 private fun HabitError?.closeOrRefuse(): SheetResult = if (this == null) SheetResult.Close else SheetResult.Refused(this)
 
@@ -168,7 +164,7 @@ private fun NameSheet(
     onDismiss: () -> Unit,
     initial: String = "",
     renaming: Habit? = null,
-    onRestore: ((Habit) -> SheetResult)? = null,
+    existing: ExistingHabits? = null,
     needsText: Boolean = false,
     lastRow: @Composable (button: @Composable () -> Unit) -> Unit,
 ) {
@@ -193,13 +189,11 @@ private fun NameSheet(
     val problem = HabitRules.nameProblem(names, text, renaming)
         ?.takeUnless { accepted || (it.error == HabitError.BlankName && !triedToSave) }
     val taken = problem?.existing
-    val restorable = taken?.takeIf { it.archived && onRestore != null }
+    val offered = taken?.takeIf { existing != null && !existing.isTracked(it.id) }
     val errorText: String? = when {
-        restorable != null -> null // the restore section says it
-        taken != null -> stringResource(
-            if (taken.archived) R.string.error_duplicate_archived else R.string.error_duplicate,
-            taken.name,
-        )
+        offered != null -> null // the section that offers it says so
+        taken != null && existing != null -> stringResource(R.string.error_already_tracked, taken.name, existing.monthName)
+        taken != null -> stringResource(R.string.error_duplicate, taken.name)
         problem != null -> problem.error.message()
         else -> rejected?.message()
     }
@@ -296,10 +290,10 @@ private fun NameSheet(
                 keyboardActions = KeyboardActions(onDone = { save() }),
             )
             StatusLine(errorText, message, count = text.trim().length)
-            if (restorable != null && onRestore != null) {
-                RestoreSection(restorable) {
-                    // Read again, as in save(): a second tap must not restore twice.
-                    if (field.text == text) handle(onRestore(restorable))
+            if (offered != null && existing != null) {
+                TrackSection(offered, existing.monthName) {
+                    // Read again, as in save(): a second tap must not track twice.
+                    if (field.text == text) handle(existing.onTrack(offered))
                 }
             }
             lastRow {
@@ -370,7 +364,7 @@ private fun StatusLine(error: String?, message: String?, count: Int) {
 }
 
 @Composable
-private fun RestoreSection(habit: Habit, onRestore: () -> Unit) {
+private fun TrackSection(habit: Habit, monthName: String, onTrack: () -> Unit) {
     Row(
         Modifier
             .padding(top = 2.dp, bottom = 8.dp)
@@ -381,12 +375,12 @@ private fun RestoreSection(habit: Habit, onRestore: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            stringResource(R.string.archived_match, habit.name),
+            stringResource(R.string.existing_match, habit.name, monthName),
             Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
         )
-        Button(onRestore, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 18.dp)) {
-            Text(stringResource(R.string.restore), fontWeight = FontWeight.SemiBold)
+        Button(onTrack, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 18.dp)) {
+            Text(stringResource(R.string.track), fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -406,39 +400,13 @@ private fun RenameHint(button: @Composable () -> Unit) = SideBySideOrStacked(
     startLines = 2,
 )
 
-/** The whole row can be tapped, not only the box. */
-@Composable
-private fun TrackCheckbox(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val box = RoundedCornerShape(6.dp)
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            Modifier.size(22.dp).then(
-                if (checked) Modifier.background(colors.primary, box) else Modifier.border(2.dp, colors.outline, box),
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) Icon(Icons.Default.Check, contentDescription = null, Modifier.size(15.dp), tint = colors.onPrimary)
-        }
-        Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
 /**
  * [start] and [end] in one row if [start] fits beside [end] in about [startLines] lines. If not, because
- * of a long month name or a large font, [start] is above [end], both at full width, so no text is cut off
- * or squeezed into a narrow column.
+ * of a large font, [start] is above [end], both at full width, so no text is cut off or squeezed into a
+ * narrow column.
  */
 @Composable
-private fun SideBySideOrStacked(start: @Composable () -> Unit, end: @Composable () -> Unit, startLines: Int = 1) {
+private fun SideBySideOrStacked(start: @Composable () -> Unit, end: @Composable () -> Unit, startLines: Int) {
     Layout(listOf(start, end)) { (startContent, endContent), constraints ->
         val first = startContent.single()
         val second = endContent.single()

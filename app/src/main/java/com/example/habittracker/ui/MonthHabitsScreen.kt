@@ -16,10 +16,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,14 +33,16 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,22 +65,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.habittracker.R
-import kotlinx.coroutines.launch
+import com.example.habittracker.domain.DeletedHabit
+import com.example.habittracker.domain.Habit
+import com.example.habittracker.domain.HabitError
 import java.time.YearMonth
+import kotlinx.coroutines.launch
 
 /** A second tap this soon could hit a habit that just moved under the finger (003 R8). */
 private const val MoveGuardMillis = 350L
 
 @Composable
-fun MonthHabitsScreen(viewModel: MonthHabitsViewModel, onBack: () -> Unit, onOpenHabits: () -> Unit) {
+fun MonthHabitsScreen(viewModel: MonthHabitsViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     MonthHabitsScreenContent(
         state = state,
         onBack = onBack,
-        onOpenHabits = onOpenHabits,
-        onLink = { viewModel.link(it) },
+        onCreate = viewModel::createHabit,
+        onTrackFromSheet = viewModel::trackFromSheet,
+        onLink = viewModel::link,
         onUnlink = viewModel::unlink,
         onUndoUnlink = { viewModel.undoUnlink(it) },
+        onRename = viewModel::renameHabit,
+        onDelete = viewModel::deleteHabit,
+        onUndoDelete = { viewModel.undoDelete(it) },
         onRetry = viewModel::retryLoad,
     )
 }
@@ -85,10 +97,14 @@ fun MonthHabitsScreen(viewModel: MonthHabitsViewModel, onBack: () -> Unit, onOpe
 fun MonthHabitsScreenContent(
     state: MonthHabitsUiState,
     onBack: () -> Unit,
-    onOpenHabits: () -> Unit,
-    onLink: (String) -> Unit,
+    onCreate: (String) -> CreateResult,
+    onTrackFromSheet: (String) -> CreateResult,
+    onLink: (id: String, newName: String?) -> HabitError?,
     onUnlink: (String) -> Unlinked?,
     onUndoUnlink: (Unlinked) -> Unit,
+    onRename: (String, String) -> HabitError?,
+    onDelete: (String) -> DeletedHabit?,
+    onUndoDelete: (DeletedHabit) -> Unit,
     onRetry: () -> Unit,
 ) {
     val ready = state as? MonthHabitsUiState.Ready
@@ -99,11 +115,27 @@ fun MonthHabitsScreenContent(
     // Undo is for the month it happened in, so its snackbar goes when the month does.
     LaunchedEffect(ready?.month) { snackbar.currentSnackbarData?.dismiss() }
 
-    // Undo is only for the last change, so adding a habit ends it. Otherwise it could still say that a
-    // habit is out of the month after that habit was added back (003 R9).
-    fun link(id: String) {
-        onLink(id)
+    var showCreate by rememberSaveable { mutableStateOf(false) }
+    var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var trackingId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun showWithUndo(message: String, onUndo: () -> Unit) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(message, actionLabel = resources.getString(R.string.undo), duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) onUndo()
+        }
+    }
+
+    // Undo is only for the last change, so every other change ends it. Otherwise it could still say that a
+    // habit is out of the month after that habit was added back (003 R9), or its name could be taken by then.
+    fun endUndo() {
         snackbar.currentSnackbarData?.dismiss()
+    }
+
+    fun link(id: String) {
+        if (onLink(id, null) == HabitError.DuplicateName) trackingId = id
+        endUndo()
     }
 
     fun unlink(id: String) {
@@ -114,11 +146,12 @@ fun MonthHabitsScreenContent(
         } else {
             resources.getString(R.string.removed, unlinked.name, monthName)
         }
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val result = snackbar.showSnackbar(message, actionLabel = resources.getString(R.string.undo), duration = SnackbarDuration.Long)
-            if (result == SnackbarResult.ActionPerformed) onUndoUnlink(unlinked)
-        }
+        showWithUndo(message) { onUndoUnlink(unlinked) }
+    }
+
+    fun delete(habit: Habit) {
+        val deleted = onDelete(habit.id) ?: return
+        showWithUndo(resources.getString(R.string.deleted_message, habit.name)) { onUndoDelete(deleted) }
     }
 
     Scaffold(
@@ -137,6 +170,18 @@ fun MonthHabitsScreenContent(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
+        floatingActionButton = {
+            if (ready != null) {
+                ExtendedFloatingActionButton(
+                    onClick = { endUndo(); showCreate = true },
+                    // Labelled here: this button hides its text from screen readers.
+                    icon = { Icon(Icons.Default.Add, stringResource(R.string.create_habit)) },
+                    text = { Text(stringResource(R.string.create_habit), fontWeight = FontWeight.SemiBold) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+        },
         snackbarHost = {
             SnackbarHost(snackbar) { data ->
                 ActionSnackbar(data.visuals.message, data.visuals.actionLabel, onAction = data::performAction)
@@ -148,9 +193,24 @@ fun MonthHabitsScreenContent(
             when (state) {
                 MonthHabitsUiState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 MonthHabitsUiState.LoadFailed -> LoadFailedMessage(onRetry)
-                is MonthHabitsUiState.Ready -> Sections(state, ::link, ::unlink, onOpenHabits)
+                is MonthHabitsUiState.Ready -> Sections(
+                    state = state,
+                    onLink = ::link,
+                    onUnlink = ::unlink,
+                    onRename = { endUndo(); renamingId = it.id },
+                    onDelete = ::delete,
+                )
             }
         }
+    }
+
+    if (ready == null) return
+    if (showCreate) CreateHabitSheet(ready, onCreate, onTrackFromSheet, onDismiss = { showCreate = false })
+    ready.names.firstOrNull { it.id == renamingId }?.let { habit ->
+        RenameHabitSheet(habit, ready.names, onRename = { onRename(habit.id, it) }, onDismiss = { renamingId = null })
+    }
+    ready.names.firstOrNull { it.id == trackingId }?.let { habit ->
+        TrackWithNameSheet(habit, ready.names, onTrack = { onLink(habit.id, it) }, onDismiss = { trackingId = null })
     }
 }
 
@@ -159,15 +219,16 @@ private fun Sections(
     state: MonthHabitsUiState.Ready,
     onLink: (String) -> Unit,
     onUnlink: (String) -> Unit,
-    onOpenHabits: () -> Unit,
+    onRename: (Habit) -> Unit,
+    onDelete: (Habit) -> Unit,
 ) {
     val monthName = monthLabel(state.month, state.currentMonth)
     val listState = rememberLazyListState()
 
-    // Adding removes a row from Library and adds one above it. By default the list follows the first
+    // Adding removes a row from Not tracked and adds one above it. By default the list follows the first
     // visible row's key, which would shift the rows below the tapped one when the first section is
     // scrolled away. Keeping the scroll position instead leaves them where they are (003 R8).
-    val order = state.linked.map { it.habit.id } to state.library.map { it.habit.id }
+    val order = state.linked.map { it.habit.id } to state.notTracked.map { it.habit.id }
     val shown = remember { arrayOf(order) }
     if (shown[0] != order) {
         shown[0] = order
@@ -189,8 +250,8 @@ private fun Sections(
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
-            // Room under the last row so the Undo snackbar never covers it.
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
+            // Room under the last row so the Create habit button never covers it.
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 104.dp),
         ) {
             item(key = "hint") {
                 Text(
@@ -203,44 +264,49 @@ private fun Sections(
             }
             item(key = "in month") { SectionTitle(stringResource(R.string.section_tracked, monthName)) }
             if (state.linked.isEmpty()) {
-                item(key = "month empty") { EmptySection(stringResource(R.string.section_month_empty)) }
+                item(key = "month empty") { EmptySection(stringResource(if (state.notTracked.isEmpty()) R.string.section_create_first else R.string.section_month_empty)) }
             }
             itemsIndexed(state.linked, key = { _, row -> row.habit.id }) { index, row ->
                 CardItem(index, state.linked.size, Modifier.animateItem()) {
                     HabitRowLayout(row.habit.name, row.status.monthText(state.currentMonth)) {
+                        RowMenu(
+                            row.habit,
+                            canDelete = row.habit.id !in state.usedIds,
+                            onRename = { onRename(row.habit) },
+                            onDelete = { onDelete(row.habit) },
+                        )
                         MoveButton(
                             painterResource(R.drawable.ic_remove),
                             stringResource(R.string.stop_tracking_habit_in, row.habit.name, monthName),
                             filled = false,
-                            enabled = row.status !is HabitStatus.Ticked, // its subtitle says why (004 R12)
                         ) { guarded { onUnlink(row.habit.id) } }
                     }
                 }
             }
-            item(key = "library") { SectionTitle(stringResource(R.string.section_not_tracked)) }
-            if (state.library.isEmpty()) {
-                item(key = "library empty") {
+            item(key = "not tracked") { SectionTitle(stringResource(R.string.section_not_tracked)) }
+            if (state.notTracked.isEmpty()) {
+                item(key = "not tracked empty") {
                     EmptySection(
                         if (state.linked.isEmpty()) stringResource(R.string.section_no_habits)
                         else stringResource(R.string.section_all_tracked, monthName),
                     )
                 }
             }
-            itemsIndexed(state.library, key = { _, row -> row.habit.id }) { index, row ->
-                CardItem(index, state.library.size, Modifier.animateItem()) {
+            itemsIndexed(state.notTracked, key = { _, row -> row.habit.id }) { index, row ->
+                CardItem(index, state.notTracked.size, Modifier.animateItem()) {
                     HabitRowLayout(row.habit.name, row.status.monthText(state.currentMonth)) {
+                        RowMenu(
+                            row.habit,
+                            canDelete = row.habit.id !in state.usedIds,
+                            onRename = { onRename(row.habit) },
+                            onDelete = { onDelete(row.habit) },
+                        )
                         MoveButton(
                             rememberVectorPainter(Icons.Default.Add),
                             stringResource(R.string.track_habit_in, row.habit.name, monthName),
                             filled = true,
                         ) { guarded { onLink(row.habit.id) } }
                     }
-                }
-            }
-            item(key = "create") {
-                TextButton(onOpenHabits, Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.create_in_habits), fontWeight = FontWeight.SemiBold)
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, Modifier.size(20.dp))
                 }
             }
         }
@@ -282,20 +348,37 @@ private fun EmptySection(text: String) {
     }
 }
 
+/** Rename, and Delete for a habit that was never ticked (006 R2, R11). */
+@Composable
+private fun RowMenu(habit: Habit, canDelete: Boolean, onRename: () -> Unit, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(
+                Icons.Default.MoreVert,
+                stringResource(R.string.more_options, habit.name),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { open = false; onRename() })
+            if (canDelete) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, onClick = { open = false; onDelete() })
+            }
+        }
+    }
+}
+
 /** "+" or "−": a 36dp circle inside a 48dp touch target. */
 @Composable
-private fun MoveButton(icon: Painter, label: String, filled: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun MoveButton(icon: Painter, label: String, filled: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    IconButton(onClick, enabled = enabled) {
+    IconButton(onClick) {
         Surface(
             shape = CircleShape,
             color = if (filled) colors.primaryContainer else colors.surfaceContainerLowest,
-            contentColor = when {
-                !enabled -> colors.outline.copy(alpha = 0.6f)
-                filled -> colors.onPrimaryContainer
-                else -> colors.onSurface
-            },
-            modifier = Modifier.size(36.dp).then(if (filled) Modifier else Modifier.border(1.5.dp, if (enabled) colors.outline else colors.outlineVariant, CircleShape)),
+            contentColor = if (filled) colors.onPrimaryContainer else colors.onSurface,
+            modifier = Modifier.size(36.dp).then(if (filled) Modifier else Modifier.border(1.5.dp, colors.outline, CircleShape)),
         ) {
             Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(20.dp)) }
         }
@@ -304,9 +387,8 @@ private fun MoveButton(icon: Painter, label: String, filled: Boolean, enabled: B
 
 @Composable
 private fun HabitStatus.monthText(current: YearMonth): String = when (this) {
-    is HabitStatus.Tracking -> stringResource(R.string.status_tracking, done, daysSoFar)
+    is HabitStatus.Tracking -> stringResource(R.string.status_tracking, done, days)
     is HabitStatus.OffKept -> pluralStringResource(R.plurals.status_kept, checkmarks, checkmarks)
-    is HabitStatus.Ticked -> pluralStringResource(R.plurals.status_ticked, checkmarks, checkmarks)
     is HabitStatus.LastTracked -> lastTrackedText(month, current)
     HabitStatus.NeverTracked -> stringResource(R.string.status_never)
 }

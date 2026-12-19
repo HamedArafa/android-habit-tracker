@@ -21,7 +21,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,10 +30,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.habittracker.data.RepositoryState
 import com.example.habittracker.ui.HabitsScreen
 import com.example.habittracker.ui.HabitsViewModel
 import com.example.habittracker.ui.MonthHabitsScreen
@@ -42,7 +39,6 @@ import com.example.habittracker.ui.MonthHabitsViewModel
 import com.example.habittracker.ui.MonthScreen
 import com.example.habittracker.ui.MonthViewModel
 import com.example.habittracker.ui.Screen
-import com.example.habittracker.ui.startScreen
 import com.example.habittracker.ui.theme.HabitTrackerTheme
 
 class MainActivity : ComponentActivity() {
@@ -59,6 +55,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_HabitTracker) // the start screen was the window's background until now (006 R14)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { HabitTrackerTheme { App() } }
@@ -66,46 +63,25 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun App() {
-        val monthViewModel = viewModels[MonthViewModel::class.java]
-        // null until the data has loaded and the start screen is known, or a tab is tapped (003 R7).
-        var chosen by rememberSaveable { mutableStateOf<Screen?>(null) }
-        val repositoryState by repository.state.collectAsStateWithLifecycle()
-        val start = (repositoryState as? RepositoryState.Loaded)?.let { startScreen(it.data) }
-        LaunchedEffect(start) { if (chosen == null) chosen = start }
-        val screen = chosen ?: start ?: Screen.Month
+        var screen by rememberSaveable { mutableStateOf(Screen.Month) } // always starts there (006 R10)
+        val monthHabitsViewModel = viewModels[MonthHabitsViewModel::class.java]
 
-        fun chooseCurrentMonthHabits() {
-            monthViewModel.showCurrentMonth() // so Back shows the month that was just set up (003 R2)
-            chosen = Screen.MonthHabits
-        }
-
-        BackHandler(enabled = screen != Screen.Month) { chosen = Screen.Month }
+        BackHandler(enabled = screen != Screen.Month) { screen = Screen.Month }
         Column(Modifier.fillMaxSize()) {
             // The tabs below already keep clear of the system navigation bar.
             Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.systemBars.only(WindowInsetsSides.Bottom))) {
                 when (screen) {
                     Screen.Month -> MonthScreen(
-                        monthViewModel,
+                        viewModels[MonthViewModel::class.java],
+                        monthHabitsViewModel,
                         // For the month on screen: the current one, or a past one being edited (004 R6).
-                        onChooseHabits = { chosen = Screen.MonthHabits },
-                        onOpenHabits = { chosen = Screen.Habits },
+                        onChooseHabits = { screen = Screen.MonthHabits },
                     )
-                    Screen.Habits -> HabitsScreen(
-                        viewModels[HabitsViewModel::class.java],
-                        onTrackHabits = ::chooseCurrentMonthHabits,
-                        onOpenMonth = {
-                            monthViewModel.showCurrentMonth()
-                            chosen = Screen.Month
-                        },
-                    )
-                    Screen.MonthHabits -> MonthHabitsScreen(
-                        viewModels[MonthHabitsViewModel::class.java],
-                        onBack = { chosen = Screen.Month },
-                        onOpenHabits = { chosen = Screen.Habits },
-                    )
+                    Screen.Habits -> HabitsScreen(viewModels[HabitsViewModel::class.java])
+                    Screen.MonthHabits -> MonthHabitsScreen(monthHabitsViewModel, onBack = { screen = Screen.Month })
                 }
             }
-            Tabs(screen, onSelect = { chosen = it })
+            Tabs(screen, onSelect = { screen = it })
         }
     }
 }

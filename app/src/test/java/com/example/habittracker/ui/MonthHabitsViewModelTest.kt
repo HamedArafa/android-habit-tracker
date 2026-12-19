@@ -4,7 +4,11 @@ import com.example.habittracker.data.HabitRepository
 import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
+import com.example.habittracker.domain.HabitRules
+import com.example.habittracker.domain.Outcome
 import com.example.habittracker.domain.TrackerData
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,8 +27,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.time.LocalDate
-import java.time.YearMonth
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MonthHabitsViewModelTest {
@@ -57,16 +59,17 @@ class MonthHabitsViewModelTest {
         store: MemoryStore = MemoryStore(data),
         editing: MutableStateFlow<YearMonth?> = MutableStateFlow(null),
     ): MonthHabitsViewModel {
-        val vm = MonthHabitsViewModel(HabitRepository(store, backgroundScope), editing, clock, clockPollMillis = 1_000)
+        val ids = generateSequence(1) { it + 1 }.map { "id$it" }.iterator()
+        val vm = MonthHabitsViewModel(HabitRepository(store, backgroundScope), editing, clock, { ids.next() }, clockPollMillis = 1_000)
         vm.uiState.launchIn(backgroundScope)
         runCurrent()
         return vm
     }
 
     private fun MonthHabitsViewModel.ready() = uiState.value as MonthHabitsUiState.Ready
-    private fun MonthHabitsViewModel.sections() = ready().linked.map { it.habit.id } to ready().library.map { it.habit.id }
+    private fun MonthHabitsViewModel.sections() = ready().linked.map { it.habit.id } to ready().notTracked.map { it.habit.id }
     private fun MonthHabitsViewModel.status(id: String) =
-        (ready().linked + ready().library).single { it.habit.id == id }.status
+        (ready().linked + ready().notTracked).single { it.habit.id == id }.status
 
     @Test fun `003 R8 R9 - two sections with their subtitles`() = runTest {
         val vm = opened()
@@ -103,11 +106,6 @@ class MonthHabitsViewModelTest {
         assertEquals(vm.sections(), opened(store = store).sections())
     }
 
-    @Test fun `archived habits are in neither section`() = runTest {
-        val vm = opened(canvas.copy(habits = listOf(water, read, walk, meditate.copy(archived = true), stretch)))
-        assertEquals(listOf("water", "read", "walk") to listOf("stretch"), vm.sections())
-    }
-
     @Test fun `removing a habit that is not in the month reports nothing`() = runTest {
         assertNull(opened().unlink("stretch"))
     }
@@ -136,38 +134,40 @@ class MonthHabitsViewModelTest {
 
     private val nov = YearMonth.of(2026, 11)
 
-    /** The design canvas's November: Water and archived Yoga ticked, Walk not, December has Read. */
+    /** The design canvas's November: Water ticked, Walk not, Yoga removed after a checkmark, December has Read. */
     private val november = TrackerData(
-        habits = listOf(water, read, walk, meditate, Habit("yoga", "Yoga", archived = true), stretch),
+        habits = listOf(water, read, walk, meditate, Habit("yoga", "Yoga"), stretch),
         links = mapOf(oct to listOf("med"), nov to listOf("water", "walk"), dec to listOf("water", "read")),
         completions = setOf(Completion(nov.atDay(1), "water"), Completion(nov.atDay(2), "water"), Completion(nov.atDay(2), "yoga")),
     )
 
-    @Test fun `004 R6 R12 - a past month being edited shows its own habits, archived ones included`() = runTest {
+    @Test fun `006 R8 - a past month being edited shows its own habits, and all others as not tracked`() = runTest {
         val vm = opened(november, editing = MutableStateFlow(nov))
         assertEquals(nov, vm.ready().month)
         assertTrue(vm.ready().isPast)
-        assertEquals(listOf("water", "walk", "yoga") to listOf("read", "med", "stretch"), vm.sections())
-        assertEquals(HabitStatus.Ticked(2), vm.status("water"))
+        assertEquals(listOf("water", "walk") to listOf("read", "med", "yoga", "stretch"), vm.sections())
+        assertEquals(HabitStatus.Tracking(2, 30), vm.status("water"))
         assertEquals(HabitStatus.Tracking(0, 30), vm.status("walk"))
-        assertEquals(HabitStatus.Ticked(1), vm.status("yoga"))
+        assertEquals(HabitStatus.OffKept(1), vm.status("yoga"))
         assertEquals(HabitStatus.LastTracked(dec), vm.status("read")) // not "Never tracked"
         assertEquals(HabitStatus.LastTracked(oct), vm.status("med"))
         assertEquals(HabitStatus.NeverTracked, vm.status("stretch"))
     }
 
-    @Test fun `004 AC11 AC15 - a past month's habits are added, removed and put back`() = runTest {
+    @Test fun `006 AC6 - a ticked habit is removed from a past month and put back, December stays`() = runTest {
         val store = MemoryStore(november)
         val vm = opened(store = store, editing = MutableStateFlow(nov))
-        assertNull(vm.unlink("water")) // it has checkmarks
-        assertNull(vm.link("stretch"))
-        val unlinked = vm.unlink("walk")!!
-        assertEquals(Unlinked("walk", "Walk 30 min", nov, 0, position = 1), unlinked)
+        val unlinked = vm.unlink("water")!!
+        assertEquals(Unlinked("water", "Drink water", nov, 2, position = 0), unlinked)
         runCurrent()
-        assertEquals(listOf("water", "yoga", "stretch"), vm.sections().first)
-        assertNull(vm.undoUnlink(unlinked)); runCurrent()
-        assertEquals(listOf("water", "walk", "yoga", "stretch"), vm.sections().first)
+        assertEquals(listOf("walk"), vm.sections().first)
+        assertEquals(HabitStatus.OffKept(2), vm.status("water"))
         assertEquals(listOf("water", "read"), store.data.linkedIds(dec))
+        assertNull(vm.undoUnlink(unlinked)); runCurrent()
+        assertEquals(november, store.data)
+        assertNull(vm.link("yoga")); runCurrent() // archived, and back with its checkmark
+        assertEquals(listOf("water", "walk", "yoga"), vm.sections().first)
+        assertEquals(HabitStatus.Tracking(1, 30), vm.status("yoga"))
     }
 
     @Test fun `004 AC13 - without editing the screen is about the current month`() = runTest {
@@ -188,7 +188,7 @@ class MonthHabitsViewModelTest {
         advanceTimeBy(1_500)
         assertEquals(dec, vm.ready().month)
         assertTrue(vm.ready().isPast)
-        assertEquals(HabitStatus.Ticked(12), vm.status("water"))
+        assertEquals(HabitStatus.Tracking(12, 31), vm.status("water"))
     }
 
     @Test fun `a clock moved back before the month being edited shows the current month`() = runTest {
@@ -204,5 +204,133 @@ class MonthHabitsViewModelTest {
         clock.set(dec13.plusDays(1), hour = 0)
         advanceTimeBy(1_500)
         assertEquals(HabitStatus.Tracking(12, 14), vm.status("water"))
+    }
+
+    // ---- creating, renaming and deleting in a month (006 R1, R2, R11, R13, R16) --------------------
+
+    private fun created(id: String, name: String, month: YearMonth) = CreateResult.Created(Habit(id, name), trackedIn = month)
+
+    @Test fun `006 AC1 - creating while editing November adds it there only`() = runTest {
+        val store = MemoryStore(november)
+        val vm = opened(store = store, editing = MutableStateFlow(nov))
+        assertEquals(created("id1", "Run", nov), vm.createHabit(" Run ")); runCurrent()
+        assertEquals(listOf("water", "walk", "id1"), vm.sections().first)
+        assertEquals(HabitStatus.Tracking(0, 30), vm.status("id1"))
+        assertEquals(november.links - nov, store.data.links - nov)
+    }
+
+    @Test fun `006 AC2 - creating in December makes it December's last column`() = runTest {
+        val store = MemoryStore(canvas)
+        val vm = opened(store = store)
+        assertEquals(created("id1", "Run", dec), vm.createHabit("Run")); runCurrent()
+        assertEquals(listOf("water", "read", "walk", "id1"), vm.sections().first)
+        assertEquals(canvas.links - dec, store.data.links - dec)
+        assertFalse("id1" in vm.ready().usedIds) // the menu has Delete
+    }
+
+    @Test fun `a refused name makes no habit and tracks nothing`() = runTest {
+        val store = MemoryStore(canvas)
+        val vm = opened(store = store)
+        for ((name, error) in listOf("READ" to HabitError.DuplicateName, "meditate " to HabitError.DuplicateName, " " to HabitError.BlankName)) {
+            assertEquals(CreateResult.Rejected(error), vm.createHabit(name))
+        }
+        runCurrent()
+        assertEquals(canvas, store.data)
+    }
+
+    @Test fun `006 R16 - Create uses the month that is current when it is tapped, and an edited month stays`() = runTest {
+        val jan = YearMonth.of(2027, 1)
+        val clock = MutableClock(LocalDate.of(2026, 12, 31), hour = 23)
+        val editing = MutableStateFlow<YearMonth?>(null)
+        val vm = opened(clock = clock, editing = editing)
+        clock.set(LocalDate.of(2027, 1, 1), hour = 0)
+        assertEquals(created("id1", "Run", jan), vm.createHabit("Run"))
+        assertEquals(CreateResult.Created(stretch, trackedIn = jan), vm.trackFromSheet("stretch"))
+        advanceTimeBy(1_500)
+        assertEquals(jan, vm.ready().month) // and so the sheet's title
+        editing.value = dec
+        assertEquals(created("id2", "Swim", dec), vm.createHabit("Swim"))
+    }
+
+    @Test fun `006 AC4 - renaming works in both sections and refuses taken names`() = runTest {
+        val vm = opened(november, editing = MutableStateFlow(nov))
+        assertNull(vm.renameHabit("water", "Water")); assertNull(vm.renameHabit("yoga", "Stretching")); runCurrent()
+        assertEquals("Water", vm.ready().linked.first().habit.name)
+        assertEquals("Stretching", vm.ready().notTracked.single { it.habit.id == "yoga" }.habit.name)
+        assertEquals(HabitError.DuplicateName, vm.renameHabit("walk", "READ"))
+    }
+
+    @Test fun `006 AC10 - an unticked habit is deleted from every month with undo, a ticked one can't be`() = runTest {
+        val data = november.copy(links = november.links + (dec to listOf("water", "read", "walk")))
+        val store = MemoryStore(data)
+        val vm = opened(store = store, editing = MutableStateFlow(nov))
+        assertEquals(setOf("water", "yoga"), vm.ready().usedIds)
+        assertNull(vm.deleteHabit("water"))
+        assertNull(vm.deleteHabit("yoga")) // not tracked in any month, but ticked
+        val deleted = vm.deleteHabit("walk")!!
+        runCurrent()
+        assertFalse(store.data.links.values.any { "walk" in it })
+        assertNull(store.data.habit("walk"))
+        assertNull(vm.undoDelete(deleted)); runCurrent()
+        assertEquals(data, store.data)
+    }
+
+    @Test fun `006 R11 - whether a habit can be deleted is decided when Delete is tapped`() = runTest {
+        val store = MemoryStore(canvas)
+        val repository = HabitRepository(store, backgroundScope)
+        val vm = MonthHabitsViewModel(repository, clock = MutableClock(dec13), clockPollMillis = 1_000)
+        runCurrent()
+        repository.apply { Outcome.Ok(it.copy(completions = it.completions + Completion(dec.atDay(13), "stretch"))) }
+        assertNull(vm.deleteHabit("stretch"))
+    }
+
+    /** What the Create sheet finds for [name], and whether the month tracks it already. */
+    private fun MonthHabitsViewModel.match(name: String) =
+        HabitRules.nameProblem(ready().names, name)?.existing?.let { it.id to ready().tracks(it.id) }
+
+    @Test fun `006 AC11 - an existing name offers that habit, and Track adds it with its checkmarks`() = runTest {
+        val store = MemoryStore(november)
+        val vm = opened(store = store, editing = MutableStateFlow(nov))
+        assertEquals("yoga" to false, vm.match("yoga ")) // archived or not makes no difference
+        assertEquals("read" to false, vm.match("read "))
+        assertEquals("water" to true, vm.match("DRINK water")) // only the error
+        assertNull(vm.match("Run"))
+        assertEquals(CreateResult.Created(Habit("yoga", "Yoga"), trackedIn = nov), vm.trackFromSheet("yoga"))
+        vm.trackFromSheet("yoga") // a second tap
+        runCurrent()
+        assertEquals(listOf("water", "walk", "yoga"), vm.sections().first)
+        assertEquals(HabitStatus.Tracking(1, 30), vm.status("yoga"))
+        assertEquals(november.habits, store.data.habits)
+        assertEquals("yoga" to true, vm.match("yoga"))
+    }
+
+    /** Older data with "Run" three times: tracked in September, in October, and never. */
+    private val sameNames = TrackerData(
+        habits = listOf(Habit("never", "Run"), Habit("sep", "run"), Habit("oct", "Run")),
+        links = mapOf(YearMonth.of(2026, 9) to listOf("sep"), oct to listOf("oct"), nov to emptyList()),
+    )
+
+    @Test fun `006 R13 - of several habits with one name the most recently tracked is offered`() = runTest {
+        assertEquals("oct" to false, opened(sameNames).match("run"))
+        // But the one that this month tracks comes first: offering another would show the name twice.
+        assertEquals("sep" to true, opened(sameNames, editing = MutableStateFlow(YearMonth.of(2026, 9))).match("run"))
+    }
+
+    @Test fun `adding a habit whose name the month already tracks asks for a new name first`() = runTest {
+        val store = MemoryStore(sameNames)
+        val vm = opened(store = store)
+        assertNull(vm.link("oct")); runCurrent()
+        val before = store.data
+        for (name in listOf(null, "RUN")) assertEquals(HabitError.DuplicateName, vm.link("sep", name))
+        assertEquals(HabitError.BlankName, vm.link("sep", " ")); runCurrent()
+        assertEquals(before, store.data)
+        assertNull(vm.link("sep", " Run far ")); runCurrent()
+        assertEquals(listOf("Run", "Run far"), vm.ready().linked.map { it.habit.name })
+    }
+
+    @Test fun `changing while data is still loading is rejected`() = runTest {
+        val vm = MonthHabitsViewModel(HabitRepository(MemoryStore(canvas), backgroundScope), clock = MutableClock(dec13))
+        assertEquals(CreateResult.Rejected(HabitError.NotReady), vm.createHabit("Run"))
+        assertEquals(HabitError.NotReady, vm.link("med"))
     }
 }

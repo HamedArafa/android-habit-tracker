@@ -6,6 +6,9 @@ import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
 import com.example.habittracker.domain.Outcome
 import com.example.habittracker.domain.TrackerData
+import java.io.IOException
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -16,9 +19,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
-import java.time.LocalDate
-import java.time.YearMonth
 
 class HabitRepositoryTest {
     private val today = LocalDate.of(2026, 12, 7)
@@ -51,8 +51,7 @@ class HabitRepositoryTest {
     private fun HabitRepository.data() = (state.value as RepositoryState.Loaded).data
 
     private fun HabitRepository.create(id: String, name: String) {
-        apply { HabitRules.createHabit(it, id, name) }
-        apply { HabitRules.link(it, today, YearMonth.from(today), id) }
+        apply { HabitRules.createHabit(it, today, YearMonth.from(today), id, name) }
     }
 
     @Test fun `loads stored data`() = runTest {

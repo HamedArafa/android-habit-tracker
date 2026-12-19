@@ -2,19 +2,23 @@ package com.example.habittracker.data
 
 import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.Habit
+import com.example.habittracker.domain.HabitRules
+import com.example.habittracker.domain.Outcome
 import com.example.habittracker.domain.TrackerData
+import java.io.IOException
+import java.time.Clock
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import java.io.IOException
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.time.LocalDate
-import java.time.YearMonth
 
 class FileHabitStoreTest {
     @get:Rule val folder = TemporaryFolder()
@@ -76,10 +80,10 @@ class FileHabitStoreTest {
         assertEquals(setOf("habits.json", "habits.v1.json"), folder.root.list()!!.toSet()) // no temp left
     }
 
-    @Test fun `002 AC16 - after migrating and saving the main file is v2 and the backup is v1`() = runTest {
+    @Test fun `002 AC16 - after migrating the main file is v3 and the backup is v1`() = runTest {
         val (file, store) = v1Store()
-        store.save(store.load())
-        assertEquals(2, HabitJsonCodec.version(file.readText()))
+        store.load()
+        assertEquals(3, HabitJsonCodec.version(file.readText()))
         assertEquals(1, HabitJsonCodec.version(store.v1Backup.readText()))
         assertArrayEquals(v1Bytes, store.v1Backup.readBytes())
     }
@@ -94,7 +98,7 @@ class FileHabitStoreTest {
         assertArrayEquals(v1Bytes, store.v1Backup.readBytes())
     }
 
-    @Test fun `a v2 file creates no backup`() = runTest {
+    @Test fun `a v3 file creates no backup`() = runTest {
         val file = folder.root.resolve("habits.json")
         FileHabitStore(file).save(data)
         FileHabitStore(file).load()
@@ -123,5 +127,52 @@ class FileHabitStoreTest {
         val store = FileHabitStore(file)
         assertEquals(TrackerData(), store.load())
         assertEquals(future, folder.root.listFiles()!!.single { it.name.contains("corrupt") }.readText())
+    }
+
+    // ---- the one-time step of 006 R12 ---------------------------------------------------------------
+
+    private val oct = YearMonth.of(2026, 10)
+    private val nov = YearMonth.of(2026, 11)
+    private val dec = YearMonth.of(2026, 12)
+
+    private fun clock(date: LocalDate) = Clock.fixed(date.atTime(12, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+
+    /** Data from 005: October shows Yoga only because of its checkmark, and Read was removed from December. */
+    private val v2 = """{"version":2,"habits":[{"id":"w","name":"Water"},{"id":"y","name":"Yoga","archived":true},{"id":"r","name":"Read"}],
+        "links":{"2026-10":["w"],"2026-12":["w"]},"completions":{"2026-10-05":["y"],"2026-12-02":["r"]}}"""
+
+    @Test fun `006 AC13 - October keeps its column, and a habit removed from it stays removed after a restart`() = runTest {
+        val file = folder.root.resolve("habits.json")
+        file.writeText(v2)
+        val today = LocalDate.of(2026, 12, 15)
+        val updated = FileHabitStore(file, clock(today)).load()
+        assertEquals(listOf("w", "y"), updated.linkedIds(oct))
+        assertEquals(listOf("w"), updated.linkedIds(nov))
+        assertEquals(listOf("w"), updated.linkedIds(dec))
+
+        val removed = (HabitRules.unlink(updated, today, oct, "y", editing = oct) as Outcome.Ok).data
+        FileHabitStore(file, clock(today)).save(removed)
+        val restarted = FileHabitStore(file, clock(today)).load()
+        assertEquals(listOf("w"), restarted.linkedIds(oct))
+        assertEquals(setOf("y"), restarted.completedOn(oct.atDay(5)))
+    }
+
+    @Test fun `006 R12 - the step is saved at once, so a later month doesn't do it again`() = runTest {
+        val file = folder.root.resolve("habits.json")
+        file.writeText(v2)
+        FileHabitStore(file, clock(LocalDate.of(2026, 12, 15))).load() // nothing is changed in the app
+        assertEquals(3, HabitJsonCodec.version(file.readText()))
+        val january = FileHabitStore(file, clock(LocalDate.of(2027, 1, 2))).load()
+        assertEquals(listOf("w"), january.linkedIds(dec)) // Read was removed from December
+        assertEquals(listOf("habits.json"), folder.root.list()!!.toList())
+    }
+
+    @Test fun `006 R12 - if the step can't be saved the data still loads and the old file stays`() = runTest {
+        val file = folder.root.resolve("habits.json")
+        file.writeText(v2)
+        folder.root.resolve("habits.json.tmp").mkdir() // the temp file can't be created
+        val loaded = FileHabitStore(file, clock(LocalDate.of(2026, 12, 15))).load()
+        assertEquals(listOf("w", "y"), loaded.linkedIds(oct))
+        assertEquals(v2, file.readText())
     }
 }

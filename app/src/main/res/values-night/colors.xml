@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="app_background">#1A1917</color>
+    <color name="logo_green">#8CC5A6</color>
+    <bool name="light_background">false</bool>
+</resources>

@@ -3,30 +3,25 @@ package com.example.habittracker.domain
 import java.time.LocalDate
 import java.time.YearMonth
 
-/**
- * A habit in the library (002 R1). Names are global: there is one name per habit, shown in every
- * month (002 R10).
- *
- * [archived] is a state, not a removal (003 R18): an archived habit is out of the library, but its
- * checkmarks, its id and every month's links stay as they are, so it can be restored at any time.
- */
-data class Habit(val id: String, val name: String, val archived: Boolean = false)
+/** A habit. Names are global: there is one name per habit, shown in every month (002 R10). */
+data class Habit(val id: String, val name: String)
 
 /** One entry per habit ticked on a given day. Absence means "not done". */
 data class Completion(val date: LocalDate, val habitId: String)
 
 /**
- * Everything the app persists (data format version 2).
+ * Everything the app persists (data format version 3).
  *
- * [habits] is the library in creation order, archived habits included.
+ * [habits] are all habits in creation order, tracked or not.
  *
- * [links] holds, per month, the ids of the habits linked to it, in column order. A month with no
- * entry of its own *inherits* the nearest earlier month's links (002 R9, as 001 R1); an entry with
- * an empty list is an explicit "no habits this month" and is NOT overridden by inheritance (001 R2).
- * Changing a past month gives the next one its own entry first, so it doesn't change too (004 R11).
+ * [links] holds, per month, the ids of the habits linked to it, in column order: those are the habits the
+ * month tracks, and the only ones it shows (006 R9). A month with no entry of its own *inherits* the
+ * nearest earlier month's links (002 R9, as 001 R1); an entry with an empty list is an explicit "no habits
+ * this month" and is NOT overridden by inheritance (001 R2). Changing a past month gives the next one its
+ * own entry first, so it doesn't change too (004 R11).
  *
- * Checkmarks are stored per date and habit id and are never removed by unlinking or archiving (002 R5,
- * 003 R18), so linking a habit again in the same month brings them back.
+ * Checkmarks are stored per date and habit id and are never removed by unlinking (002 R5), so linking a
+ * habit again in the same month brings them back.
  */
 data class TrackerData(
     val habits: List<Habit> = emptyList(),
@@ -35,14 +30,7 @@ data class TrackerData(
 ) {
     private val byId: Map<String, Habit> by lazy { habits.associateBy { it.id } }
 
-    /** Active habits, in creation order: the ones that can be linked, ticked and renamed. */
-    val library: List<Habit> get() = habits.filterNot { it.archived }
-
-    val archived: List<Habit> get() = habits.filter { it.archived }
-
     fun habit(id: String): Habit? = byId[id]
-
-    fun libraryHabit(id: String): Habit? = byId[id]?.takeUnless { it.archived }
 
     fun linkedIds(month: YearMonth): List<String> {
         links[month]?.let { return it }
@@ -55,18 +43,8 @@ data class TrackerData(
     /** The habits linked to [month], in column order, with their current (global) names. */
     fun habitsFor(month: YearMonth): List<Habit> = linkedIds(month).mapNotNull { byId[it] }
 
-    /**
-     * The columns [month] shows. A month that has ended never hides history (003 R19): after its
-     * linked habits come the others with a checkmark in it, in creation order, archived or not. They
-     * were removed during that month. While a month is [current], a removed habit stays hidden.
-     */
-    fun columnsFor(month: YearMonth, current: YearMonth): List<Habit> {
-        val linked = habitsFor(month)
-        if (month >= current) return linked
-        val linkedIds = linked.mapTo(HashSet()) { it.id }
-        val ticked = completions.filter { YearMonth.from(it.date) == month }.mapTo(HashSet()) { it.habitId }
-        return linked + habits.filter { it.id in ticked && it.id !in linkedIds }
-    }
+    /** Archived means that no month tracks it, past months included (006 R7). It is worked out, never set. */
+    fun isArchived(id: String): Boolean = links.values.none { id in it }
 
     /** Used means ticked at least once, in any month (004 R9). */
     fun isUsed(id: String): Boolean = completions.any { it.habitId == id }
@@ -74,7 +52,7 @@ data class TrackerData(
     fun completedOn(date: LocalDate): Set<String> =
         completions.filter { it.date == date }.mapTo(HashSet()) { it.habitId }
 
-    /** Every checkmark of [id] from [from] to [to], oldest first, archived or not (003 R18). */
+    /** Every checkmark of [id] from [from] to [to], oldest first, whether or not a month tracks it. */
     fun history(id: String, from: YearMonth, to: YearMonth): List<LocalDate> =
         completions.filter { it.habitId == id && YearMonth.from(it.date) in from..to }.map { it.date }.sorted()
 
@@ -82,7 +60,7 @@ data class TrackerData(
     fun checkmarks(id: String, month: YearMonth, until: LocalDate = month.atEndOfMonth()): Int =
         completions.count { it.habitId == id && YearMonth.from(it.date) == month && !it.date.isAfter(until) }
 
-    /** The latest month before [month] that shows [id]'s column (003 R5, R19), or null if none does. */
+    /** The latest month before [month] that tracks [id] or has checkmarks of it (006 R5), or null. */
     fun lastTrackedBefore(month: YearMonth, id: String): YearMonth? {
         val first = links.keys.minOrNull() ?: return null
         var candidate = month.minusMonths(1)

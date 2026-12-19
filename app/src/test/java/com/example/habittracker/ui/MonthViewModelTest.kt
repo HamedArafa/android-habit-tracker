@@ -4,6 +4,8 @@ import com.example.habittracker.data.HabitRepository
 import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.TrackerData
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
@@ -21,8 +23,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.time.LocalDate
-import java.time.YearMonth
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MonthViewModelTest {
@@ -68,7 +68,7 @@ class MonthViewModelTest {
         assertEquals(29, vm.ready().days.size)
     }
 
-    @Test fun `toggle today is applied and shows in state and the today card`() = runTest {
+    @Test fun `toggle today is applied and shows in state and the today banner`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
         runCurrent()
         vm.setCompleted(dec7, "quran", true)
@@ -134,7 +134,7 @@ class MonthViewModelTest {
         assertEquals(YearMonth.of(2026, 11), vm.ready().month)
         assertTrue(vm.ready().canGoToNextMonth)
         assertFalse(vm.ready().isCurrentMonth)
-        assertNull(vm.ready().todayDone) // no Today card on a past month
+        assertNull(vm.ready().todayDone) // no Today banner on a past month
         assertTrue(vm.ready().days.none { it.isEditable })
 
         vm.previousMonth(); runCurrent()
@@ -180,52 +180,52 @@ class MonthViewModelTest {
         assertEquals(setOf("quran"), vm.ready().days[2].completed)
     }
 
-    @Test fun `003 AC8 - an empty current month says whether the library has habits`() = runTest {
+    @Test fun `006 AC14 - the app opens on the current month, which offers the first habit only if there is none`() = runTest {
         val empty = vm(TrackerData(), MutableClock(dec7))
-        val unlinked = vm(TrackerData(habits = listOf(quran)), MutableClock(dec7))
+        val untracked = vm(TrackerData(habits = listOf(quran)), MutableClock(dec7)) // archived, but there
         runCurrent()
-        assertTrue(empty.ready().active.isEmpty() && empty.ready().libraryIsEmpty)
-        assertTrue(unlinked.ready().active.isEmpty() && !unlinked.ready().libraryIsEmpty)
+        for (vm in listOf(empty, untracked)) assertTrue(vm.ready().isCurrentMonth && vm.ready().habits.isEmpty())
+        assertTrue(empty.ready().hasNoHabits)
+        assertFalse(untracked.ready().hasNoHabits)
     }
 
-    @Test fun `003 AC22 AC23 - a removed habit's checkmarks show again when the month has ended`() = runTest {
+    @Test fun `006 AC23 - the banner shows what is ticked today, in column order`() = runTest {
+        val vm = vm(decData, MutableClock(dec7))
+        runCurrent()
+        vm.setCompleted(dec7, "ddia", true); runCurrent()
+        assertEquals(listOf(false, true), vm.ready().habits.map { it.id in vm.ready().todayDone!! })
+        vm.setCompleted(dec7.minusDays(1), "quran", true); runCurrent()
+        assertEquals(setOf("ddia"), vm.ready().todayDone)
+        vm.setCompleted(dec7, "quran", true); runCurrent()
+        assertEquals(listOf("quran", "ddia"), vm.ready().habits.map { it.id })
+        assertEquals(setOf("quran", "ddia"), vm.ready().todayDone)
+    }
+
+    @Test fun `at midnight the banner starts again with nothing ticked`() = runTest {
+        val clock = MutableClock(dec7, hour = 23)
+        val vm = vm(decData, clock)
+        runCurrent()
+        vm.setCompleted(dec7, "quran", true); runCurrent()
+        clock.set(dec7.plusDays(1), hour = 0)
+        advanceTimeBy(1_500)
+        assertEquals(emptySet<String>(), vm.ready().todayDone)
+    }
+
+    @Test fun `006 AC7 - a removed habit's column doesn't come back when the month has ended`() = runTest {
         val data = TrackerData(
             habits = listOf(quran, ddia),
-            links = mapOf(dec to emptyList()),
+            links = mapOf(dec to listOf("ddia")),
             completions = setOf(Completion(dec7, "quran")),
         )
         val clock = MutableClock(LocalDate.of(2026, 12, 31))
         val vm = vm(data, clock)
         runCurrent()
-        assertTrue(vm.ready().habits.isEmpty())
+        assertEquals(listOf(ddia), vm.ready().habits)
         clock.set(LocalDate.of(2027, 1, 1))
         advanceTimeBy(1_500)
-        assertTrue(vm.ready().habits.isEmpty()) // January
+        assertEquals(listOf(ddia), vm.ready().habits) // January
         vm.previousMonth(); runCurrent()
-        assertEquals(listOf(quran), vm.ready().habits)
-        assertEquals(setOf("quran"), vm.ready().days[6].completed)
-    }
-
-    @Test fun `opening the month's habits goes back to the current month`() = runTest {
-        val vm = vm(decData, MutableClock(dec7))
-        runCurrent()
-        vm.previousMonth(); runCurrent()
-        vm.showCurrentMonth(); runCurrent()
-        assertEquals(dec, vm.ready().month)
-    }
-
-    @Test fun `an archived habit left in the current month by a clock change is shown but can't be ticked`() = runTest {
-        val vm = vm(decData.copy(habits = listOf(quran.copy(archived = true), ddia)), MutableClock(dec7))
-        runCurrent()
-        assertEquals(listOf("Quran", "DDIA"), vm.ready().habits.map { it.name })
-        assertEquals(listOf(ddia), vm.ready().active)
-        vm.setCompleted(dec7, "quran", true); runCurrent()
-        assertEquals(emptySet<String>(), vm.ready().todayDone)
-        assertFalse(vm.ready().canTick(vm.ready().days[6], quran.copy(archived = true)))
-        vm.startEditing(); runCurrent() // 004 R13: every column can be ticked
-        assertTrue(vm.ready().canTick(vm.ready().days[6], quran.copy(archived = true)))
-        vm.setCompleted(dec7, "quran", true); runCurrent()
-        assertEquals(setOf("quran"), vm.ready().todayDone)
+        assertEquals(listOf(ddia), vm.ready().habits)
     }
 
     @Test fun `004 AC10 - editing the current month opens its days up to today`() = runTest {
@@ -256,17 +256,13 @@ class MonthViewModelTest {
         vm.previousMonth(); runCurrent()
         assertEquals(nov, vm.ready().month)
         assertFalse(vm.ready().isEditing)
-
-        // "Choose habits for December" on Habits also opens another month.
-        vm.startEditing(); vm.showCurrentMonth(); runCurrent()
-        assertEquals(dec, vm.ready().month)
         assertNull(vm.editing.value)
     }
 
     @Test fun `trying to go past the current month doesn't end editing`() = runTest {
         val vm = vm(decData, MutableClock(dec7))
         runCurrent()
-        vm.startEditing(); vm.nextMonth(); vm.showCurrentMonth(); runCurrent()
+        vm.startEditing(); vm.nextMonth(); runCurrent()
         assertTrue(vm.ready().isEditing)
     }
 
@@ -308,12 +304,6 @@ class MonthViewModelTest {
         vm.setCompleted(dec7, "quran", true)
         runCurrent()
         assertEquals(emptySet<String>(), vm.ready().todayDone)
-    }
-
-    @Test fun `003 AC1 - the app opens on Habits until the library has a habit`() {
-        assertEquals(Screen.Habits, startScreen(TrackerData()))
-        assertEquals(Screen.Habits, startScreen(TrackerData(habits = listOf(quran.copy(archived = true)))))
-        assertEquals(Screen.Month, startScreen(TrackerData(habits = listOf(quran))))
     }
 
     // ---- completion percentages (005 R6, R9, R10) --------------------------------------------
@@ -383,11 +373,7 @@ class MonthViewModelTest {
         assertEquals(7, completionOn(dec.atDay(15), ticked(dec, listOf(14)))!!["quran"])
     }
 
-    @Test fun `005 R6 - days after a clock moved back don't count, and an archived column does`() = runTest {
+    @Test fun `005 R6 - days after a clock moved back don't count`() = runTest {
         assertEquals(50, completionOn(dec.atDay(3), ticked(dec, listOf(1, 3, 4, 20)))!!["quran"]) // 1 of 2
-        val archived = ticked(nov, 1..15).copy(habits = listOf(quran.copy(archived = true), ddia))
-        val vm = vm(archived, MutableClock(dec.atDay(15)))
-        runCurrent(); vm.previousMonth(); runCurrent()
-        assertEquals(50, vm.ready().completion!!["quran"])
     }
 }

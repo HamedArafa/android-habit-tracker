@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.habittracker.data.HabitRepository
 import com.example.habittracker.data.RepositoryState
+import com.example.habittracker.domain.DeletedHabit
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
 import com.example.habittracker.domain.Outcome
 import com.example.habittracker.domain.TrackerData
+import com.example.habittracker.domain.then
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.stateIn
 import java.time.Clock
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.UUID
 
 /** What a removal did, so the snackbar can describe it and Undo can reverse it (003 R9). */
 data class Unlinked(
@@ -28,6 +31,13 @@ data class Unlinked(
     val position: Int,
 )
 
+/** What Create or Track in the Create habit sheet led to. */
+sealed interface CreateResult {
+    /** [trackedIn] is the month that was current, or being edited, when the button was tapped (006 R16). */
+    data class Created(val habit: Habit, val trackedIn: YearMonth) : CreateResult
+    data class Rejected(val error: HabitError) : CreateResult
+}
+
 sealed interface MonthHabitsUiState {
     data object Loading : MonthHabitsUiState
     data object LoadFailed : MonthHabitsUiState
@@ -37,22 +47,35 @@ sealed interface MonthHabitsUiState {
         val currentMonth: YearMonth,
         /** In column order. */
         val linked: List<HabitRow>,
-        /** Every other library habit, in creation order. */
-        val library: List<HabitRow>,
+        /** Every other habit, archived ones included (006 R7), in creation order. */
+        val notTracked: List<HabitRow>,
+        /**
+         * Every habit, for checking names with [HabitRules.nameProblem], which reports the first match. Only
+         * older data has a name twice. Then it is the one this month tracks, or else the one that was tracked
+         * most recently (006 R13).
+         */
+        val names: List<Habit>,
+        /** Habits with a checkmark in any month: these can't be deleted (006 R11). */
+        val usedIds: Set<String>,
         val saveFailed: Boolean,
     ) : MonthHabitsUiState {
         val isPast: Boolean get() = month < currentMonth
+
+        fun tracks(id: String): Boolean = linked.any { it.habit.id == id }
     }
 }
 
 /**
- * The "<Month> habits" screen: which library habits a month tracks (003 R8). That is the month in
- * [editing], which is [MonthViewModel.editing], or else the current month (004 R6).
+ * Managing the habits of one month: creating, renaming, deleting, tracking and no longer tracking them
+ * (006 R1 to R3). That is the month in [editing], which is [MonthViewModel.editing], or else the current
+ * month (004 R6). For the "<Month> habits" screen, and for the first habit, which is created on Month
+ * (006 R10).
  */
 class MonthHabitsViewModel(
     private val repository: HabitRepository,
     private val editing: StateFlow<YearMonth?> = MutableStateFlow(null),
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     clockPollMillis: Long = 30_000,
 ) : ViewModel() {
 
@@ -77,9 +100,37 @@ class MonthHabitsViewModel(
         return editing?.takeIf { it < current } ?: current
     }
 
-    fun link(id: String): HabitError? {
+    /** Creates a habit that the month tracks, as its last column (006 R1). */
+    fun createHabit(name: String): CreateResult {
+        val id = idGenerator()
+        return add(id) { data, today, month -> HabitRules.createHabit(data, today, month, id, name, editing.value) }
+    }
+
+    /** Track in the Create habit sheet: uses a habit that exists again, with its checkmarks (006 R13). */
+    fun trackFromSheet(id: String): CreateResult =
+        add(id) { data, today, month -> HabitRules.link(data, today, month, id, editing.value) }
+
+    private fun add(id: String, rule: (TrackerData, LocalDate, YearMonth) -> Outcome): CreateResult {
         val today = today()
-        return repository.apply { HabitRules.link(it, today, monthFor(editing.value, today), id, editing.value) }
+        val month = monthFor(editing.value, today)
+        var habit: Habit? = null
+        val error = repository.apply { data ->
+            rule(data, today, month).also { if (it is Outcome.Ok) habit = it.data.habit(id) }
+        }
+        return if (error != null) CreateResult.Rejected(error) else CreateResult.Created(checkNotNull(habit), month)
+    }
+
+    /**
+     * "+". Fails with [HabitError.DuplicateName] if the month already tracks another habit of that name,
+     * which only older data can have. With a free [newName] the habit is renamed and tracked as one change.
+     */
+    fun link(id: String, newName: String? = null): HabitError? {
+        val today = today()
+        val month = monthFor(editing.value, today)
+        return repository.apply { data ->
+            (if (newName == null) Outcome.Ok(data) else HabitRules.renameHabit(data, id, newName))
+                .then { HabitRules.link(it, today, month, id, editing.value) }
+        }
     }
 
     /** Removes from the month on screen. Returns what the snackbar needs, or null if nothing changed. */
@@ -89,10 +140,10 @@ class MonthHabitsViewModel(
         var result: Unlinked? = null
         repository.apply { data ->
             HabitRules.unlink(data, today, month, id, editing.value).also { outcome ->
-                val columns = data.columnsFor(month, YearMonth.from(today))
-                val position = columns.indexOfFirst { it.id == id }
-                if (outcome is Outcome.Ok && position >= 0) {
-                    result = Unlinked(id, columns[position].name, month, data.checkmarks(id, month), position)
+                val position = data.linkedIds(month).indexOf(id)
+                val habit = data.habit(id)
+                if (outcome is Outcome.Ok && position >= 0 && habit != null) {
+                    result = Unlinked(id, habit.name, month, data.checkmarks(id, month), position)
                 }
             }
         }
@@ -107,23 +158,37 @@ class MonthHabitsViewModel(
         }
     }
 
+    fun renameHabit(id: String, name: String): HabitError? =
+        repository.apply { HabitRules.renameHabit(it, id, name) }
+
+    /** Returns what Undo needs, or null if the rules refused it because it was ticked (006 R11). */
+    fun deleteHabit(id: String): DeletedHabit? {
+        var deleted: DeletedHabit? = null
+        val error = repository.apply { data ->
+            deleted = HabitRules.locate(data, id)
+            HabitRules.deleteHabit(data, id)
+        }
+        return deleted.takeIf { error == null }
+    }
+
+    fun undoDelete(deleted: DeletedHabit): HabitError? = repository.apply { HabitRules.undoDelete(it, deleted) }
+
     fun retryLoad() = repository.reload()
 
     private fun buildReady(data: TrackerData, saveFailed: Boolean, month: YearMonth, today: LocalDate): MonthHabitsUiState.Ready {
         val current = YearMonth.from(today)
-        val isPast = month < current
-        val columns = data.columnsFor(month, current)
-        val columnIds = columns.mapTo(HashSet()) { it.id }
-        fun row(habit: Habit) = HabitRow(
-            habit,
-            if (isPast) data.statusInPast(month, habit.id, habit.id in columnIds, today) else data.statusOf(habit.id, today),
-        )
+        val linked = data.habitsFor(month)
+        val notTracked = data.habits - linked.toSet()
+        fun row(habit: Habit) = HabitRow(habit, data.statusOf(habit.id, month, today))
         return MonthHabitsUiState.Ready(
             month = month,
             currentMonth = current,
-            // A past month can have archived habits. In the current one they can't be changed here (003 F6).
-            linked = columns.filter { isPast || !it.archived }.map(::row),
-            library = data.library.filterNot { it.id in columnIds }.map(::row),
+            linked = linked.map(::row),
+            notTracked = notTracked.map(::row),
+            names = linked + notTracked.sortedByDescending {
+                data.lastTrackedBefore(current.plusMonths(1), it.id) ?: YearMonth.of(0, 1)
+            },
+            usedIds = data.completions.mapTo(HashSet()) { it.habitId },
             saveFailed = saveFailed,
         )
     }

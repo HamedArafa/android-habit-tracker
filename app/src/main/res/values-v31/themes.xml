@@ -1,0 +1,8 @@
+<resources>
+    <!-- Android's own start screen: the emblem on the app's background, in both themes (006 R14). -->
+    <style name="Theme.HabitTracker.Start">
+        <item name="android:windowSplashScreenBackground">@color/app_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/emblem</item>
+        <item name="android:windowLightStatusBar">@bool/light_background</item>
+    </style>
+</resources>

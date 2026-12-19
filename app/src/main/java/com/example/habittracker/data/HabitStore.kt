@@ -9,6 +9,8 @@ import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.time.Clock
+import java.time.YearMonth
 
 interface HabitStore {
     /** Returns empty data if nothing was ever saved. Throws [IOException] if the data exists but can't be read. */
@@ -27,8 +29,11 @@ interface HabitStore {
  *  - Upgrading from the v1 format keeps the original file, byte for byte, as `habits.v1.json`
  *    (002 R19), so the upgrade can be undone. The copy is made before [load] returns, i.e. before
  *    anything can save over the v1 file, and it is never overwritten.
+ *  - Data from an older format is saved in the new one at once, not with the next change. The upgrade
+ *    depends on the month it happens in, so doing it again in a later month would bring back habits that
+ *    were removed from a month (006 R12).
  */
-class FileHabitStore(private val file: File) : HabitStore {
+class FileHabitStore(private val file: File, private val clock: Clock = Clock.systemDefaultZone()) : HabitStore {
 
     /** The untouched copy of a v1 file, next to [file]: `habits.json` -> `habits.v1.json`. */
     val v1Backup: File = File(file.parentFile, "${file.nameWithoutExtension}.v1.${file.extension}")
@@ -38,7 +43,7 @@ class FileHabitStore(private val file: File) : HabitStore {
         val bytes = file.readBytes() // IOException propagates: unreadable != corrupt, don't discard it
         val text = bytes.toString(Charsets.UTF_8)
         val (data, version) = try {
-            HabitJsonCodec.decode(text) to HabitJsonCodec.version(text)
+            HabitJsonCodec.decode(text, YearMonth.now(clock)) to HabitJsonCodec.version(text)
         } catch (e: Exception) {
             quarantine()
             return@withContext TrackerData()
@@ -46,6 +51,13 @@ class FileHabitStore(private val file: File) : HabitStore {
         // Outside the try: a failed backup must fail the load (the repository then never saves),
         // not quarantine the file.
         if (version == 1) backUpV1(bytes)
+        if (version < HabitJsonCodec.VERSION) {
+            try {
+                save(data)
+            } catch (e: IOException) {
+                // The old file is intact and [data] is complete: the next change saves it, or says it can't.
+            }
+        }
         data
     }
 

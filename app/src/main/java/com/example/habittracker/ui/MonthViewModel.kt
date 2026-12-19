@@ -7,6 +7,9 @@ import com.example.habittracker.data.RepositoryState
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitRules
 import com.example.habittracker.domain.TrackerData
+import java.time.Clock
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -14,9 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import java.time.Clock
-import java.time.LocalDate
-import java.time.YearMonth
 
 data class DayRow(
     val date: LocalDate,
@@ -34,7 +34,7 @@ sealed interface MonthUiState {
     data class Ready(
         val month: YearMonth,
         val today: LocalDate,
-        /** The month's columns. They can include archived habits (003 R19). */
+        /** The month's columns: the habits it tracks, and only those (006 R9). */
         val habits: List<Habit>,
         /** Every day of the month, including days still to come. */
         val days: List<DayRow>,
@@ -42,16 +42,10 @@ sealed interface MonthUiState {
         /** Every day up to today can be changed, and a past month's habits too (004 R5 to R7). */
         val isEditing: Boolean,
         val canGoToNextMonth: Boolean,
-        /** Decides what an empty current month offers (003 R13). */
-        val libraryIsEmpty: Boolean,
+        /** There is no habit at all, in no month: an empty month offers to create the first one (006 R10). */
+        val hasNoHabits: Boolean,
         val saveFailed: Boolean,
     ) : MonthUiState {
-        fun canTick(day: DayRow, habit: Habit): Boolean = day.isEditable &&
-            HabitRules.canTick(habit, month, YearMonth.from(today), editing = month.takeIf { isEditing })
-
-        /** The habits that can be ticked today. */
-        val active: List<Habit> get() = habits.filterNot { it.archived }
-
         /**
          * Per habit, the days it was ticked as a percentage of the month's finished days, so without today
          * (005 R6). Counted from the 1st for every habit (005 R10). Null on the 1st: no day is finished.
@@ -64,7 +58,7 @@ sealed interface MonthUiState {
             }
         }
 
-        /** Ticks of today, only while showing the current month (the Today card, 002 R14). */
+        /** Ticks of today, only while showing the current month (the Today banner, 006 R17). */
         val todayDone: Set<String>? get() = days.firstOrNull { it.isToday }?.completed
     }
 }
@@ -114,12 +108,6 @@ class MonthViewModel(
         val current = YearMonth.from(today())
         val viewed = viewedMonth(current)
         if (viewed < current) show(viewed.plusMonths(1), current)
-    }
-
-    /** Called when choosing the current month's habits, so going back shows that month (003 R2). */
-    fun showCurrentMonth() {
-        val current = YearMonth.from(today())
-        if (viewedMonth(current) != current) show(current, current)
     }
 
     /** Opening another month ends editing (004 R10). */
@@ -173,12 +161,12 @@ class MonthViewModel(
         return MonthUiState.Ready(
             month = month,
             today = today,
-            habits = data.columnsFor(month, currentMonth),
+            habits = data.habitsFor(month),
             days = days,
             isCurrentMonth = month == currentMonth,
             isEditing = month == editing,
             canGoToNextMonth = month < currentMonth,
-            libraryIsEmpty = data.library.isEmpty(),
+            hasNoHabits = data.habits.isEmpty(),
             saveFailed = saveFailed,
         )
     }

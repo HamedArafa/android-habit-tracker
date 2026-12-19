@@ -1,5 +1,6 @@
 <resources>
-    <string name="app_name">Habit Tracker</string>
+    <!-- The logo's words, in every language of the phone (006 R6) -->
+    <string name="app_name" translatable="false">وقل اعملوا</string>
 
     <!-- Shared -->
     <string name="loading_failed">Couldn\'t read your saved data. Nothing has been changed.</string>
@@ -30,9 +31,12 @@
     <string name="editing_month">Editing %1$s</string>
     <string name="done">Done</string>
     <string name="today_title">Today · %1$s</string>
-    <string name="today_progress">%1$d of %2$d done</string>
+    <string name="today_description">Today, %1$s. Done today: %2$s. Not done yet: %3$s.</string>
+    <string name="today_none">none</string>
 
-    <!-- Empty current month (003 R13) -->
+    <!-- Empty month (003 R13, 006 R10) -->
+    <string name="first_habit_title">What habits do you want to keep up?</string>
+    <string name="first_habit_body">Create a habit, then tick it on every day you do it.</string>
     <string name="month_empty">No habits tracked in %1$s yet.</string>
     <string name="create_first_habit">Create your first habit</string>
 
@@ -40,22 +44,12 @@
     <string name="tab_month">Month</string>
     <string name="tab_habits">Habits</string>
 
-    <!-- Habits screen (003 R1, R5, 005 R1) -->
-    <string name="library_empty_title">What habits do you want to keep up?</string>
-    <string name="library_empty_body">Create a habit, then tick it on every day you do it.</string>
-    <string name="library_hint">Create a habit once, track it in any month.</string>
-    <string name="create_habit">Create habit</string>
-    <string name="more_options">More options for %1$s</string>
-    <string name="rename">Rename</string>
-    <string name="archive">Archive</string>
-    <string name="delete">Delete</string>
-    <string name="deleted_message">%1$s is deleted.</string>
-    <string name="remove_first">Stop tracking it in %1$s first</string>
+    <!-- Habits screen (006 R5, R7) -->
+    <string name="habits_hint">Every habit you have created. To change them, open a month\'s habits.</string>
+    <string name="habits_empty">No habits yet. Create your first one in Month.</string>
     <string name="archived_count">Archived (%1$d)</string>
     <string name="expanded">Expanded</string>
     <string name="collapsed">Collapsed</string>
-    <string name="restore">Restore</string>
-    <string name="restore_habit">Restore %1$s</string>
     <string name="status_tracked_in">Tracked in %1$s</string>
     <plurals name="status_kept_in">
         <item quantity="one">%1$d checkmark kept in %2$s</item>
@@ -63,29 +57,27 @@
     </plurals>
     <string name="status_last_tracked">Last tracked in %1$s</string>
     <string name="status_never">Never tracked</string>
-    <string name="restored">%1$s is restored.</string>
-    <string name="track_in_month">Track in %1$s</string>
-    <string name="archived_message">%1$s is archived. Its history is kept.</string>
-    <string name="undo">Undo</string>
 
-    <!-- <Month> habits screen (003 R8 to R10) -->
+    <!-- <Month> habits screen (003 R8 to R10, 006 R1 to R3) -->
+    <string name="create_habit">Create habit</string>
+    <string name="more_options">More options for %1$s</string>
+    <string name="rename">Rename</string>
+    <string name="delete">Delete</string>
+    <string name="deleted_message">%1$s is deleted.</string>
+    <string name="undo">Undo</string>
     <string name="month_habits_title">%1$s habits</string>
     <string name="back_to_month">Back to month</string>
     <string name="month_habits_hint">If you stop tracking a habit, its checkmarks are kept.</string>
-    <string name="past_month_habits_hint">This changes %1$s only. To stop tracking a habit that has checkmarks, untick them first.</string>
+    <string name="past_month_habits_hint">This changes %1$s only. If you stop tracking a habit, its checkmarks are kept.</string>
     <string name="section_tracked">Tracked in %1$s</string>
     <string name="section_not_tracked">Not tracked</string>
+    <string name="section_create_first">Nothing here yet. Create a habit to start.</string>
     <string name="section_month_empty">Nothing here yet. Tap + to track a habit.</string>
     <string name="section_all_tracked">Every habit is tracked in %1$s.</string>
     <string name="section_no_habits">You have no habits yet.</string>
     <string name="track_habit_in">Track %1$s in %2$s</string>
     <string name="stop_tracking_habit_in">Stop tracking %1$s in %2$s</string>
-    <string name="create_in_habits">Create a habit in Habits</string>
     <string name="status_tracking">%1$d of %2$d days</string>
-    <plurals name="status_ticked">
-        <item quantity="one">Has %1$d checkmark</item>
-        <item quantity="other">Has %1$d checkmarks</item>
-    </plurals>
     <plurals name="status_kept">
         <item quantity="one">%1$d checkmark kept</item>
         <item quantity="other">%1$d checkmarks kept</item>
@@ -96,19 +88,19 @@
     </plurals>
     <string name="removed">%1$s is no longer tracked in %2$s.</string>
 
-    <!-- Create, rename and restore sheets -->
+    <!-- Create and rename sheets -->
+    <string name="create_habit_for">Create habit for %1$s</string>
     <string name="habit_name">Name</string>
     <string name="name_counter">%1$d/%2$d</string>
     <string name="create">Create</string>
     <string name="close">Close</string>
     <string name="sheet_tracked">%1$s is tracked in %2$s</string>
-    <string name="sheet_created">%1$s is created</string>
-    <string name="sheet_restored">%1$s is restored</string>
+    <string name="track">Track</string>
+    <string name="existing_match">You already have %1$s. Track it in %2$s with its history.</string>
+    <string name="error_already_tracked">“%1$s” is already tracked in %2$s.</string>
+    <string name="track_with_name_title">Track with a new name</string>
     <string name="next_habit">Next habit</string>
     <string name="error_duplicate">“%1$s” already exists.</string>
-    <string name="error_duplicate_archived">“%1$s” is the name of an archived habit.</string>
-    <string name="archived_match">You archived a habit called %1$s. Restore it with its history.</string>
     <string name="rename_title">Rename habit</string>
     <string name="rename_hint">The new name shows in every month, including past ones.</string>
-    <string name="restore_title">Restore with a new name</string>
 </resources>

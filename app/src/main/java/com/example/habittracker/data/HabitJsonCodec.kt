@@ -2,6 +2,7 @@ package com.example.habittracker.data
 
 import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.Habit
+import com.example.habittracker.domain.HabitRules
 import com.example.habittracker.domain.TrackerData
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,29 +10,27 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Versioned JSON format. Version 2 (feature 002):
+ * Versioned JSON format. Version 3 (feature 006):
  * ```
- * {"version":2,
- *  "habits":[{"id":"..","name":".."}, {"id":"..","name":"..","archived":true}],
+ * {"version":3,
+ *  "habits":[{"id":"..","name":".."}],
  *  "links":{"2026-12":["habitId", ...]},
  *  "completions":{"2026-12-01":["habitId", ...]}}
  * ```
- * Version 1 files (a habit list per month) are migrated on load, see [migrateV1].
+ * Older files are migrated on load:
+ *  - Version 2 has the same fields, but past months also showed habits because of their checkmarks, see
+ *    [HabitRules.linkTickedColumns]. The version says whether that step was done (006 R12). Its habits can
+ *    have `"archived":true`, which no longer means anything (006 R7).
+ *  - Version 1 has a habit list per month, see [migrateV1].
  *
  * [decode] is strict: anything malformed or from a newer version throws, so the caller can quarantine
  * the file instead of silently dropping (and later overwriting) data it doesn't understand.
  */
 object HabitJsonCodec {
-    const val VERSION = 2
+    const val VERSION = 3
 
     fun encode(data: TrackerData): String {
-        val habits = JSONArray(
-            data.habits.map { habit ->
-                JSONObject().put("id", habit.id).put("name", habit.name).apply {
-                    if (habit.archived) put("archived", true)
-                }
-            },
-        )
+        val habits = JSONArray(data.habits.map { JSONObject().put("id", it.id).put("name", it.name) })
         val links = JSONObject()
         data.links.toSortedMap().forEach { (month, ids) -> links.put(month.toString(), JSONArray(ids)) }
         return JSONObject()
@@ -45,19 +44,22 @@ object HabitJsonCodec {
     /** The format version [text] was written in. Throws if it isn't a JSON object with a version. */
     fun version(text: String): Int = JSONObject(text).getInt("version")
 
-    fun decode(text: String): TrackerData {
+    /** [current] is the month that hasn't ended yet, which migrating version 1 and 2 depends on. */
+    fun decode(text: String, current: YearMonth): TrackerData {
         val root = JSONObject(text)
         return when (val version = root.getInt("version")) {
-            1 -> migrateV1(decodeV1Plans(root.getJSONObject("plans")), decodeCompletions(root))
-            2 -> decodeV2(root)
+            1 -> HabitRules.linkTickedColumns(
+                migrateV1(decodeV1Plans(root.getJSONObject("plans")), decodeCompletions(root)),
+                current,
+            )
+            2 -> HabitRules.linkTickedColumns(decodeData(root), current)
+            3 -> decodeData(root)
             else -> throw IllegalArgumentException("Unsupported data version $version")
         }
     }
 
-    private fun decodeV2(root: JSONObject): TrackerData {
-        val habits = root.getJSONArray("habits").objects().map {
-            Habit(it.getString("id"), it.getString("name"), it.optBoolean("archived", false))
-        }
+    private fun decodeData(root: JSONObject): TrackerData {
+        val habits = root.getJSONArray("habits").objects().map { Habit(it.getString("id"), it.getString("name")) }
         val ids = habits.map { it.id }.toSet()
         require(ids.size == habits.size) { "Duplicate habit id" }
 
@@ -72,30 +74,18 @@ object HabitJsonCodec {
     }
 
     /**
-     * v1 stored a copy of the habit list in each month. Each distinct id becomes one library habit,
-     * named after the most recent month that has it, and each month's list becomes its links.
+     * v1 stored a copy of the habit list in each month. Each distinct id becomes one habit, named after the
+     * most recent month that has it, and each month's list becomes its links.
      *
-     * v1 names were unique per month only: removing a habit and re-adding the name made a new id. Two
-     * ids with the same name (ignoring case) can't both be in the library (002 R6), so the one tracked
-     * most recently stays and the others become archived habits, which past months still show.
+     * v1 names were unique per month only: removing a habit and re-adding the name made a new id. Both are
+     * kept, with the same name, and either can be renamed (006, edge cases).
      */
     internal fun migrateV1(plans: Map<YearMonth, List<Habit>>, completions: Set<Completion>): TrackerData {
         val ordered = plans.toSortedMap()
         val latestName = LinkedHashMap<String, String>()
-        val lastSeen = HashMap<String, YearMonth>()
-        ordered.forEach { (month, habits) ->
-            habits.forEach {
-                latestName[it.id] = it.name
-                lastSeen[it.id] = month
-            }
-        }
-        val keep = latestName.keys
-            .groupBy { latestName.getValue(it).trim().lowercase() }
-            .values
-            .mapTo(HashSet()) { sameName -> sameName.maxBy { lastSeen.getValue(it) } }
-        val habits = latestName.map { (id, name) -> Habit(id, name, archived = id !in keep) }
+        ordered.values.flatten().forEach { latestName[it.id] = it.name }
         return TrackerData(
-            habits = habits,
+            habits = latestName.map { (id, name) -> Habit(id, name) },
             links = ordered.mapValues { (_, list) -> list.map { it.id } },
             completions = completions,
         )
