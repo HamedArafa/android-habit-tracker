@@ -393,6 +393,17 @@ class HabitGoalsUiTest {
         assertEquals(listOf(0, 1, 2, 3, 0), y.lines.map { YearGeometry.style(it) })
     }
 
+    @Test fun `012 R43 - the readout names the month and its goal, without the days`() {
+        val xml = java.io.File("src/main/res/values/strings.xml").readText()
+        fun string(name: String) = Regex("<string name=\"$name\">([^<]*)</string>").find(xml)?.groupValues?.get(1)
+        assertEquals("%1\$s · %2\$s", string("readout_goal"))
+        assertEquals("%1\$s so far · %2\$s", string("readout_goal_now"))
+        assertEquals("%1\$s so far", string("insights_month_now"))
+        val chart = java.io.File("src/main/java/com/example/habittracker/ui/InsightsYearChart.kt").readText()
+        val readout = chart.substringAfter("private fun YearReadout").substringBefore("private fun MonthsForTalkBack")
+        assertFalse(readout.contains("point.done") || readout.contains("point.finished"))
+    }
+
     @Test fun `012 AC31 - a habit's page on This month names December's goal, its pill doesn't`() {
         val data = TrackerData(habits = listOf(Habit("q", "Quran", listOf(four))), links = mapOf(dec to listOf("q")), monthGoals = mapOf(dec to mapOf("q" to "g4")))
         val page = InsightsViewModel.habitChart(data, "q", dec15) as HabitChartUiState.Ready

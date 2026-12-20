@@ -45,11 +45,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -478,7 +475,7 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
     }
 }
 
-/** "Mar · 19 of 31 days" and "60 %", "Dec so far · 8 of 18 days", or "Jul · not tracked" (R17). */
+/** "Mar · 2 rubʿ" or "Mar" and "60 %", "Dec so far", or "Jul · not tracked" (R17, 012 R43): no days, on the TL's word. */
 @Composable
 private fun YearReadout(point: MonthPoint, isNow: Boolean, x: Float, width: Float) {
     val colors = MaterialTheme.colorScheme
@@ -498,18 +495,12 @@ private fun YearReadout(point: MonthPoint, isNow: Boolean, x: Float, width: Floa
         val goal = point.goal?.written
         val head = when {
             !point.tracked -> stringResource(R.string.insights_month_not_tracked, name)
-            goal != null && isNow -> stringResource(R.string.readout_goal_now, name, goal, point.done, point.finished)
-            goal != null -> stringResource(R.string.readout_goal, name, goal, point.done, point.finished)
-            isNow -> stringResource(R.string.insights_month_now, name, point.done, point.finished)
-            else -> stringResource(R.string.insights_month_readout, name, point.done, point.finished)
+            goal != null && isNow -> stringResource(R.string.readout_goal_now, name, goal)
+            goal != null -> stringResource(R.string.readout_goal, name, goal)
+            isNow -> stringResource(R.string.insights_month_now, name)
+            else -> name
         }
-        // With a goal, the month and the goal in bold, the days after them in regular (012 R43).
-        val boldEnd = goal?.let { head.indexOf(it).takeIf { at -> at >= 0 }?.plus(it.length) } ?: head.length
-        val text = buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(head.substring(0, boldEnd)) }
-            append(head.substring(boldEnd))
-        }
-        Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = colors.inverseOnSurface)
+        Text(head, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = colors.inverseOnSurface)
         point.percentage?.let {
             Text(formatPercent(it), fontSize = 12.sp, lineHeight = 16.sp, color = colors.inverseOnSurface)
         }

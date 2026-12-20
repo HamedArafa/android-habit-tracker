@@ -638,7 +638,9 @@ Where the build chose something the spec leaves open, or differs from it, for th
   label, so they never meet "100 %" or the current month's value. The designer may want them in the "100 %" band.
 - **Month's header** keeps 009's TalkBack shape with the goal in the name: "Quran, 4 rubʿ, habit. Opens December
   habits", then the percentage as its state, rather than R25's one sentence.
-- **The readout** (R43) is bold up to the end of the goal, regular after it; without a goal it stays bold, as in 011.
+- **The readout** (R43, changed by the TL on 2026-12-20 after the designer's update): no days. It reads "**Mar ·
+  2 rubʿ**", "**Mar**", "**Dec so far · 4 rubʿ**" or "**Dec so far**", all bold, with the percentage under it.
+  011's "· 19 of 31 days" is gone from the readout; TalkBack's month-by-month sentences keep the days.
 - **Not seen on a phone**: everything on screen (AC18, AC33), the goal sheet's Back closing the editor first, and the
   sheet at 200 % font with its button pinned.
 
