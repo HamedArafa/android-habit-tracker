@@ -46,6 +46,7 @@ import com.example.habittracker.ui.HabitsViewModel
 import com.example.habittracker.ui.HabitChartScreen
 import com.example.habittracker.ui.InsightsScreen
 import com.example.habittracker.ui.InsightsViewModel
+import com.example.habittracker.ui.MergeScreen
 import com.example.habittracker.ui.MonthHabitsScreen
 import com.example.habittracker.ui.MonthHabitsViewModel
 import com.example.habittracker.ui.MonthScreen
@@ -159,7 +160,15 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(chart) { chart?.let(insightsViewModel::open) }
                         HabitChartScreen(insightsViewModel, onBack = { screen = Screen.Habits }, onOpenMonthHabits = ::openMonthHabits)
                     }
-                    Screen.MonthHabits -> MonthHabitsScreen(monthHabitsViewModel, focus, onFocusShown = { focus = null }, onBack = { screen = Screen.Month })
+                    Screen.MonthHabits -> MonthHabitsScreen(
+                        monthHabitsViewModel, focus, onFocusShown = { focus = null }, onBack = { screen = Screen.Month },
+                        onOpenMerge = { incoming, kept ->
+                            monthHabitsViewModel.openMerge(incoming, kept)
+                            screen = Screen.Merge
+                        },
+                    )
+                    // After a rotation the page still has its habit: the ViewModel lives as long as the activity's.
+                    Screen.Merge -> MergeScreen(monthHabitsViewModel, onBack = { screen = Screen.MonthHabits }, onDone = { screen = Screen.MonthHabits })
                     Screen.Settings -> SettingsScreen(app.theme, versionName())
                 }
             }

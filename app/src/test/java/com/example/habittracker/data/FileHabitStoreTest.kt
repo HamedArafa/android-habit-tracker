@@ -80,10 +80,10 @@ class FileHabitStoreTest {
         assertEquals(setOf("habits.json", "habits.v1.json"), folder.root.list()!!.toSet()) // no temp left
     }
 
-    @Test fun `002 AC16 - after migrating the main file is v3 and the backup is v1`() = runTest {
+    @Test fun `002 AC16 - after migrating the main file is the current version and the backup is v1`() = runTest {
         val (file, store) = v1Store()
         store.load()
-        assertEquals(3, HabitJsonCodec.version(file.readText()))
+        assertEquals(HabitJsonCodec.VERSION, HabitJsonCodec.version(file.readText()))
         assertEquals(1, HabitJsonCodec.version(store.v1Backup.readText()))
         assertArrayEquals(v1Bytes, store.v1Backup.readBytes())
     }
@@ -98,7 +98,7 @@ class FileHabitStoreTest {
         assertArrayEquals(v1Bytes, store.v1Backup.readBytes())
     }
 
-    @Test fun `a v3 file creates no backup`() = runTest {
+    @Test fun `a current file creates no backup`() = runTest {
         val file = folder.root.resolve("habits.json")
         FileHabitStore(file).save(data)
         FileHabitStore(file).load()
@@ -161,7 +161,7 @@ class FileHabitStoreTest {
         val file = folder.root.resolve("habits.json")
         file.writeText(v2)
         FileHabitStore(file, clock(LocalDate.of(2026, 12, 15))).load() // nothing is changed in the app
-        assertEquals(3, HabitJsonCodec.version(file.readText()))
+        assertEquals(HabitJsonCodec.VERSION, HabitJsonCodec.version(file.readText()))
         val january = FileHabitStore(file, clock(LocalDate.of(2027, 1, 2))).load()
         assertEquals(listOf("w"), january.linkedIds(dec)) // Read was removed from December
         assertEquals(listOf("habits.json"), folder.root.list()!!.toList())

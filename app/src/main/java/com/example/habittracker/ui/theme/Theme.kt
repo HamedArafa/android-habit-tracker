@@ -105,6 +105,8 @@ data class GridColors(
     val chartDot: Color,
     val chartCeiling: Color,
     val chartBase: Color,
+    /** The year chart's line per goal, goal 1 first; from the 5th they repeat (012 R41). None is gold or terracotta. */
+    val goalLines: List<Color> = emptyList(),
 )
 
 internal val LightGridColors = GridColors(
@@ -121,6 +123,7 @@ internal val LightGridColors = GridColors(
     chartDot = Color(0xFFD6A94E),
     chartCeiling = Color(0xFFCFC6B3),
     chartBase = Color(0xFFE3DAC7),
+    goalLines = listOf(Color(0xFF1F4A36), Color(0xFF2B66A8), Color(0xFF8A4796), Color(0xFFB0601C)),
 )
 
 /** In the dark theme the gold is flat (008, Notes for the engineer). */
@@ -138,6 +141,7 @@ internal val DarkGridColors = GridColors(
     chartDot = Color(0xFFE0B85E),
     chartCeiling = Color(0xFF3A5044),
     chartBase = Color(0xFF2A3D33),
+    goalLines = listOf(Color(0xFF8CC5A6), Color(0xFF8FB9EC), Color(0xFFD3A6E0), Color(0xFFE9A066)),
 )
 
 val LocalGridColors = staticCompositionLocalOf { LightGridColors }

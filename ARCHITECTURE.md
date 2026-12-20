@@ -27,10 +27,15 @@ One direction only: screens never change data themselves, and rules never know a
 ## domain/: the rules, pure Kotlin
 No Android imports, all tested on the JVM.
 
-- `Models.kt`: `Habit(id, name)`, `Completion(date, habitId)` and `TrackerData(habits, links, completions)`, the
-  whole saved state, immutable. Its queries:
+- `Models.kt`: `Habit(id, name, goals)`, `Goal(id, target)` with `GoalTarget.Words` or `GoalTarget.Time` (012),
+  `Completion(date, habitId)` and `TrackerData(habits, links, completions, monthGoals)`, the whole saved state,
+  immutable. Its queries:
   - `linkedIds(month)` / `habitsFor(month)`: a month's habits, in column order. A month without its own entry
-    inherits the nearest earlier month's; an empty list means "no habits this month" and isn't inherited over.
+    inherits the nearest earlier month's (`entryMonth`); an empty list means "no habits this month" and isn't
+    inherited over.
+  - `monthGoalIds(month)` / `goalOf(month, id)`: a month's goals, habit id to goal id. They live in the same month
+    entries as the links and are inherited with them, so a new month keeps the goals of the month before (012 R6).
+    `monthsUsing(id, goalId, through)`.
   - `isArchived(id)` (no month links it) and `isUsed(id)` (ticked once) are worked out, never stored.
   - `completedOn(date)`, `checkmarks(id, month, until)`, `history(id, from, to)`, `lastTrackedBefore(month, id)`.
 - `HabitRules.kt`: every change to the data. Each function takes `TrackerData` (and today, the month, and the month
@@ -39,20 +44,31 @@ No Android imports, all tested on the JVM.
   - Ticking: `isEditable` (the last three days, or any day up to today while unlocked), `setCompleted`.
   - Habits: `createHabit`, `renameHabit`, `nameProblem` (blank, over 40 characters, a name in use),
     `deleteHabit` / `locate` / `undoDelete` (only habits never ticked).
-  - A month's habits: `link`, `unlink` / `undoUnlink` (checkmarks are kept), `moveHabit`.
-  - Changing a past month first gives the next month its own entry, so the change doesn't leak into it (004 R11).
+  - A month's habits: `link` (with the habit's last goal), `unlink` / `undoUnlink` (checkmarks are kept), `moveHabit`.
+  - Goals (012): `setGoal(…, GoalChoice)` for one month, `editGoal` (every month), `removeGoal` / `undoRemoveGoal`
+    (only a goal no month uses), and `createHabit(…, goal)`.
+  - Joining two habits (012 R11): `merge(MergePlan)` rewrites every month entry (each month gets its own, then
+    entries equal to the one before go again), moves the checkmarks and removes the incoming habit, as one change;
+    `undoMerge(Merged)` puts the before back; `sharedMonths` are the months that track both.
+  - Changing a past month first gives the next month its own entry (links and goals), so the change doesn't leak
+    into it (004 R11). All of that is `withMonth`.
   - `linkTickedColumns`: used by the data migration.
 - `Progress.kt`: `Progress.of(data, id, month, today)` gives a `MonthProgress` (running totals per day, days ticked,
   percentage). `Progress.percentage(done, finished)` is the one percentage that Month, Insights and a habit's chart
   all show; it is null before the 3rd of the month.
   - `Year.of(data, id, today)` gives a `YearProgress`: the last 12 months as `MonthPoint`s (tracked or not, before the
     app's first data or not, ticks among finished days), its totals and `lastTracked`, month(habit) of 011 R8.
+  - `YearProgress.lines` is one `GoalLine` per goal over the 12 months, numbered by first appearance (the months with
+    no goal are a line too); `goalNow` and `goalSince` are the head's "1 h since Nov" (012 R17, R40).
   - `Ranking.sorted` is Insights' order (011 R8): last month tracked, then its percentage, then the name through
     `Ranking.names()`, a `Collator` for the phone's language.
+- `Goals.kt`: how goals are written ("1 h 30 min", in English here so every place writes them alike), checked
+  (`problem`, `sameWriting`) and read from a habit's name for a join (`fromName`, `parseTime`).
 
 ## data/: saving
-- `HabitJsonCodec.kt`: JSON to `TrackerData` and back. The format is `VERSION = 3`. `decode` is strict (anything
-  malformed or newer throws) and migrates versions 1 and 2; the migration depends on the current month.
+- `HabitJsonCodec.kt`: JSON to `TrackerData` and back. The format is `VERSION = 4` (012: habits' `goals` and a
+  `goals` object per month). `decode` is strict (anything malformed or newer throws) and migrates versions 1 to 3;
+  version 3 is read with no goals, and the migration of 1 and 2 depends on the current month.
 - `HabitStore.kt`: the `HabitStore` interface (`load`, `save`) and `FileHabitStore`:
   - writes go to a temp file, are fsynced, then renamed over the real file, so a crash never leaves half a file;
   - a file that can't be parsed is moved aside and the app starts empty; a file that can't be read fails the load;
@@ -73,19 +89,24 @@ No Android imports, all tested on the JVM.
 | Screen         | Files                                                       | What it does                                   |
 |----------------|-------------------------------------------------------------|------------------------------------------------|
 | Month (home)   | `MonthScreen.kt`, `MonthViewModel.kt`                       | days × habits grid, ticking, other months, the lock for older days, moving columns |
-| <Month> habits | `MonthHabitsScreen.kt`, `MonthHabitsViewModel.kt`           | a month's habits: add, remove, reorder; create, rename, delete with Undo |
+| <Month> habits | `MonthHabitsScreen.kt`, `MonthHabitsViewModel.kt`           | a month's habits: add, remove, reorder; create, rename, delete with Undo; the goal sheet |
+| Make it a goal | `MergeScreen.kt`, `MonthHabitsViewModel.mergeState`         | joins one habit into another as one of its goals (012 R36); its snackbar shows back on <Month> habits |
 | Insights       | `InsightsScreen.kt`, `InsightsChart.kt`, `InsightsYearChart.kt`, `InsightsViewModel.kt` | "This month" (a growth chart per habit, best first) or "12 months" (a line through the months); the choice is `InsightsViewModel.choose`, kept in memory |
 | A habit's chart | `HabitChartScreen` in `InsightsScreen.kt`, `InsightsViewModel.open(id)` | one habit's chart, opened from Habits, on the view chosen |
 | Habits         | `HabitsScreen.kt`, `HabitsViewModel.kt`                     | every habit as a pill, in sections: tracked this month, not this month, archived |
 | Settings       | `SettingsScreen.kt`, `theme/ThemeChoice.kt`                 | theme, version                                 |
 
-- `HabitSheets.kt`: the bottom sheets to create a habit, rename one, and track one under a new name.
+- `HabitSheets.kt`: the bottom sheets to create a habit (with an optional goal), rename one (offering the join when
+  the name is taken, 012 R46), and track one under a new name.
+- `GoalSheets.kt`: the goal editor ("Words | Time"), the goal sheet with earlier goals, Edit and Remove, the sage
+  note and the emerald button. `GoalDraft.kt`: what the editor holds and its errors, and the sheet's small rules
+  (`showsWholeMonthLine`, `ordinal`, `monthsText`), pure and tested.
 - `HabitStatus.kt`: `statusOf`, a habit's subtitle for a month (tracking, kept checkmarks, last tracked, never).
 - `Common.kt`: date formats, the save and load failure messages, `CardItem`, `ActionSnackbar`, `HabitRowLayout`,
   `BrandMark`, and `liftAndDrag` (hold and drag to reorder).
 - `TodayFlow.kt`: `todayFlow(clock, pollMillis)` re-reads the clock, so a screen open at midnight moves to the new day.
 - `theme/Theme.kt`: the light and dark colour schemes; `LocalGridColors` for colours Material has no role for (the
-  gold box, locked days, week lines, the chart); `LocalIsDark`; the logo and the mark.
+  gold box, locked days, week lines, the chart, `goalLines` for the year chart's goals); `LocalIsDark`; the logo and the mark.
 - `theme/ThemeChoice.kt`: `ThemeChoice`, `ThemeSetting`, and `PreferencesThemeStore`, which keeps the choice in its own
   preference file and reads it before the first frame.
 - Resources: texts in `res/values/strings.xml`; colours used by XML (widget, launcher icon, splash) in
@@ -97,7 +118,8 @@ No Android imports, all tested on the JVM.
   the app runs, and sets the alarm for midnight.
 - `TodayWidgetProvider.kt`: taps on tiles, the new day, resizing, and restarts (boot, time, time zone, language,
   update). `TodayWidgetService.kt`: the tiles' list.
-- Layouts `res/layout/widget_*.xml`, sizes and preview in `res/xml/today_widget_info.xml`.
+- Layouts `res/layout/widget_*.xml` (a tile with a goal has its own two layouts, `*_goal.xml`), sizes and preview in
+  `res/xml/today_widget_info.xml`.
 
 ## App wiring
 `HabitTrackerApp.kt` holds the objects that live as long as the process: `repository` (a `FileHabitStore` on

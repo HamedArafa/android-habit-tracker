@@ -208,4 +208,98 @@
     <string name="reorder_handle">Reorder %1$s</string>
     <!-- Above the tracked habits on <Month> habits, when they can be reordered. %1$s is "December". -->
     <string name="month_habits_order">The order here is the order of %1$s\'s columns. Drag a habit by its handle.</string>
+
+    <!-- Habit goals (012). Durations ("1 h 30 min") are written in Goals.kt, the same everywhere (R2, R21). -->
+    <string name="set_goal">Set goal</string>
+    <string name="change_goal">Change goal</string>
+    <!-- Under "Change goal" in the ⋯ menu: "2 rubʿ in December" (R27). -->
+    <string name="goal_in_month">%1$s in %2$s</string>
+    <string name="make_it_goal_of">Make it a goal of…</string>
+    <string name="goal_sheet_title">%1$s’s goal in %2$s</string>
+    <string name="goal_sheet_hint">What counts as done for %1$s in %2$s. Other months keep theirs.</string>
+    <string name="earlier_goals">Earlier goals</string>
+    <!-- "December's goal · used Sep to Dec" (R29). -->
+    <string name="goal_used_here">%1$s’s goal · used %2$s</string>
+    <string name="goal_last_used">Last used in %1$s</string>
+    <string name="goal_not_used">Not used in any month</string>
+    <string name="no_goal">No goal</string>
+    <string name="no_goal_hint">Every tick counts, as before</string>
+    <string name="new_goal">New goal</string>
+    <string name="new_goal_for">New goal for %1$s</string>
+    <string name="edit_goal">Edit goal</string>
+    <string name="edit_goal_hint">The new writing shows in every month that uses it, past months included.</string>
+    <string name="edit">Edit</string>
+    <string name="remove">Remove</string>
+    <string name="goal_actions">More for %1$s</string>
+    <plurals name="goal_used_in">
+        <item quantity="one">Used in %1$d month</item>
+        <item quantity="other">Used in %1$d months</item>
+    </plurals>
+    <string name="goal_removed">%1$s is removed.</string>
+    <string name="goal_words">Words</string>
+    <string name="goal_time">Time</string>
+    <string name="goal_field">Goal</string>
+    <string name="goal_words_helper">A few words: how much, how or when</string>
+    <string name="goal_hours">Hours</string>
+    <string name="goal_minutes">Minutes</string>
+    <!-- %1$s is the duration as written: "1 h 30 min" (R31). -->
+    <string name="goal_written">Written %1$s everywhere. From 1 minute to 24 hours.</string>
+    <string name="goal_error_empty">Write a few words</string>
+    <string name="goal_error_duplicate">%1$s already has “%2$s”</string>
+    <string name="goal_error_time">Between 1 minute and 24 hours</string>
+    <!-- R33: "All of December's ticks will count at 4 rubʿ, the 1st to the 14th too." %3$s is "14th". -->
+    <string name="goal_whole_month">All of %1$s’s ticks will count at %2$s, the 1st to the %3$s too.</string>
+    <string name="goal_whole_month_all">All of %1$s’s ticks will count at %2$s.</string>
+    <string name="goal_whole_month_none">All of %1$s’s ticks will count with no goal.</string>
+    <string name="add_goal">Add a goal</string>
+    <string name="optional">(optional)</string>
+    <string name="goal_optional_heading">Goal · optional</string>
+    <string name="merge_title">Make it a goal</string>
+    <string name="merge_hint">“%1$s” joins another habit as one of its goals. Every checkmark is kept.</string>
+    <string name="merge_keep">1 · Keep this habit</string>
+    <string name="merge_becomes">2 · %1$s becomes the goal</string>
+    <string name="merge_both_in">3 · Both are in %1$s</string>
+    <string name="merge_which_goal">Which goal does %1$s have in %2$s?</string>
+    <string name="merge_from_name">From the name “%1$s”. Change it if it’s not right.</string>
+    <plurals name="merge_from_habit">
+        <item quantity="one">From %1$s · ticked %2$d day</item>
+        <item quantity="other">From %1$s · ticked %2$d days</item>
+    </plurals>
+    <string name="merge_tracked_span">Tracked %1$s to %2$s</string>
+    <string name="merge_tracked_one">Tracked in %1$s</string>
+    <string name="merge_archived">Archived</string>
+    <!-- The summary (R36), built from parts: "Project, tracked Sep to Dec: no goal in Sep and Oct, 1 h in Nov and Dec." -->
+    <string name="merge_summary_head">%1$s, tracked %2$s:</string>
+    <string name="merge_summary_part">%1$s in %2$s</string>
+    <string name="merge_summary_no_goal">no goal</string>
+    <plurals name="merge_summary_kept">
+        <item quantity="one">The %1$d checkmark stays on its day.</item>
+        <item quantity="other">All %1$d checkmarks stay on their days.</item>
+    </plurals>
+    <string name="merge_summary_free">The name “%1$s” will be free.</string>
+    <string name="merge_shared_cost">In %1$s, days ticked in either will count as one: %2$d days, not %3$d.</string>
+    <string name="merge_confirm">Make it one habit</string>
+    <!-- After a join: "Project 1 hour is now Project, 1 h. All 70 checkmarks are kept." -->
+    <plurals name="merged_message">
+        <item quantity="one">%1$s is now %2$s, %3$s. Its %4$d checkmark is kept.</item>
+        <item quantity="other">%1$s is now %2$s, %3$s. All %4$d checkmarks are kept.</item>
+    </plurals>
+    <plurals name="merged_message_no_goal">
+        <item quantity="one">%1$s is now %2$s. Its %3$d checkmark is kept.</item>
+        <item quantity="other">%1$s is now %2$s. All %3$d checkmarks are kept.</item>
+    </plurals>
+    <string name="merge_failed">Couldn’t make them one habit. Nothing was changed.</string>
+    <!-- Year chart (R40, R42, R43). -->
+    <string name="goal_since">%1$s since %2$s</string>
+    <string name="readout_goal">%1$s · %2$s · %3$d of %4$d days</string>
+    <string name="readout_goal_now">%1$s so far · %2$s · %3$d of %4$d days</string>
+    <!-- TalkBack: the goals in order, "Fajr January to June, in the mosque July to December." (R17). -->
+    <string name="goal_months_a11y">%1$s %2$s</string>
+    <string name="month_run_a11y">%1$s to %2$s</string>
+    <string name="runs_and"> and </string>
+    <!-- Name and goal read together, with a comma (R19, R22): "Quran, 4 rubʿ". -->
+    <string name="name_goal_a11y">%1$s, %2$s</string>
+    <!-- Rename to a name that exists (R46). -->
+    <string name="rename_join">You already have %1$s. Make %2$s one of its goals?</string>
+    <string name="make_it_a_goal">Make it a goal</string>
 </resources>

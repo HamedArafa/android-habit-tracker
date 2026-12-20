@@ -88,15 +88,22 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.habittracker.R
 import com.example.habittracker.domain.DeletedHabit
+import com.example.habittracker.domain.GoalChoice
+import com.example.habittracker.domain.GoalTarget
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
+import com.example.habittracker.domain.Merged
+import com.example.habittracker.domain.RemovedGoal
 import java.time.YearMonth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -112,8 +119,15 @@ private const val HighlightMillis = 2_000L
  * [onFocusShown] is called so it happens once (008 R20).
  */
 @Composable
-fun MonthHabitsScreen(viewModel: MonthHabitsViewModel, focus: String?, onFocusShown: () -> Unit, onBack: () -> Unit) {
+fun MonthHabitsScreen(
+    viewModel: MonthHabitsViewModel,
+    focus: String?,
+    onFocusShown: () -> Unit,
+    onBack: () -> Unit,
+    onOpenMerge: (incomingId: String, keptId: String?) -> Unit = { _, _ -> },
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val notice by viewModel.mergeNotice.collectAsStateWithLifecycle()
     MonthHabitsScreenContent(
         state = state,
         focus = focus,
@@ -129,8 +143,34 @@ fun MonthHabitsScreen(viewModel: MonthHabitsViewModel, focus: String?, onFocusSh
         onUndoDelete = { viewModel.undoDelete(it) },
         onMove = viewModel::moveHabit,
         onRetry = viewModel::retryLoad,
+        goals = GoalActions(
+            onCreate = viewModel::createHabit,
+            onSet = viewModel::setGoal,
+            onSetNew = viewModel::setNewGoal,
+            onEdit = viewModel::editGoal,
+            onRemove = viewModel::removeGoal,
+            onUndoRemove = { viewModel.undoRemoveGoal(it) },
+            onOpenMerge = onOpenMerge,
+            notice = notice,
+            onNoticeShown = viewModel::noticeShown,
+            onUndoMerge = { viewModel.undoMerge(it) },
+        ),
     )
 }
+
+/** What <Month> habits does with goals and joins (012). */
+class GoalActions(
+    val onCreate: (name: String, goal: GoalTarget?) -> CreateResult = { _, _ -> CreateResult.Rejected(HabitError.NotReady) },
+    val onSet: (id: String, GoalChoice) -> HabitError? = { _, _ -> null },
+    val onSetNew: (id: String, GoalTarget) -> HabitError? = { _, _ -> null },
+    val onEdit: (id: String, goalId: String, GoalTarget) -> HabitError? = { _, _, _ -> null },
+    val onRemove: (id: String, goalId: String) -> RemovedGoal? = { _, _ -> null },
+    val onUndoRemove: (RemovedGoal) -> Unit = {},
+    val onOpenMerge: (incomingId: String, keptId: String?) -> Unit = { _, _ -> },
+    val notice: MergeNotice? = null,
+    val onNoticeShown: () -> Unit = {},
+    val onUndoMerge: (Merged) -> Unit = {},
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,6 +189,7 @@ fun MonthHabitsScreenContent(
     onUndoDelete: (DeletedHabit) -> Unit,
     onMove: (id: String, to: Int) -> HabitError? = { _, _ -> null },
     onRetry: () -> Unit,
+    goals: GoalActions = GoalActions(),
 ) {
     val ready = state as? MonthHabitsUiState.Ready
     val snackbar = remember { SnackbarHostState() }
@@ -161,6 +202,7 @@ fun MonthHabitsScreenContent(
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
     var trackingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var goalSheetId by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun showWithUndo(message: String, onUndo: () -> Unit) {
         scope.launch {
@@ -195,6 +237,28 @@ fun MonthHabitsScreenContent(
     fun delete(habit: Habit) {
         val deleted = onDelete(habit.id) ?: return
         showWithUndo(resources.getString(R.string.deleted_message, habit.name)) { onUndoDelete(deleted) }
+    }
+
+    fun locked() {
+        val month = ready?.month ?: return
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(resources.getString(R.string.month_locked, month.format(monthNameFormat)))
+        }
+    }
+
+    // After a join, back from its page: "Project 1 hour is now Project, 1 h. All 70 checkmarks are kept." (R37)
+    LaunchedEffect(goals.notice) {
+        val notice = goals.notice ?: return@LaunchedEffect
+        goals.onNoticeShown()
+        val incoming = notice.merged.incoming.name
+        val kept = notice.merged.kept.name
+        val message = if (notice.goal != null) {
+            resources.getQuantityString(R.plurals.merged_message, notice.checkmarks, incoming, kept, notice.goal, notice.checkmarks)
+        } else {
+            resources.getQuantityString(R.plurals.merged_message_no_goal, notice.checkmarks, incoming, kept, notice.checkmarks)
+        }
+        showWithUndo(message) { goals.onUndoMerge(notice.merged) }
     }
 
     Scaffold(
@@ -245,6 +309,8 @@ fun MonthHabitsScreenContent(
                     onUnlink = ::unlink,
                     onRename = { endUndo(); renamingId = it.id },
                     onDelete = ::delete,
+                    onGoal = { habit -> if (state.canChangeGoals) { endUndo(); goalSheetId = habit.id } else locked() },
+                    onMerge = { habit -> if (state.canChangeGoals) { endUndo(); goals.onOpenMerge(habit.id, null) } else locked() },
                     // Moving loses nothing, so there is no Undo and no snackbar (009 R25); a snackbar that shows stays.
                     onMove = { id, to -> onMove(id, to) },
                     onLocked = {
@@ -260,9 +326,37 @@ fun MonthHabitsScreenContent(
     }
 
     if (ready == null) return
-    if (showCreate) CreateHabitSheet(ready, onCreate, onTrackFromSheet, onDismiss = { showCreate = false })
+    if (showCreate) CreateHabitSheet(ready, goals.onCreate, onTrackFromSheet, onDismiss = { showCreate = false })
     ready.names.firstOrNull { it.id == renamingId }?.let { habit ->
-        RenameHabitSheet(habit, ready.names, onRename = { onRename(habit.id, it) }, onDismiss = { renamingId = null })
+        RenameHabitSheet(
+            habit, ready.names, onRename = { onRename(habit.id, it) }, onDismiss = { renamingId = null },
+            // Renaming to another habit's name offers to join them (R46); the page does it.
+            onJoin = { other ->
+                renamingId = null
+                goals.onOpenMerge(habit.id, other.id)
+            },
+        )
+    }
+    ready.linked.firstOrNull { it.habit.id == goalSheetId }?.let { row ->
+        val id = row.habit.id
+        GoalSheet(
+            habit = row.habit,
+            month = ready.month,
+            current = ready.currentMonth,
+            today = ready.today,
+            monthGoal = ready.goals[id],
+            options = ready.goalOptions[id].orEmpty(),
+            ticks = ready.ticks(id),
+            onSet = { goals.onSet(id, it) },
+            onSetNew = { goals.onSetNew(id, it) },
+            onEdit = { goalId, target -> goals.onEdit(id, goalId, target) },
+            onRemove = { goalId ->
+                goals.onRemove(id, goalId)?.also { removed ->
+                    showWithUndo(resources.getString(R.string.goal_removed, removed.goal.written)) { goals.onUndoRemove(removed) }
+                }
+            },
+            onDismiss = { goalSheetId = null },
+        )
     }
     ready.names.firstOrNull { it.id == trackingId }?.let { habit ->
         TrackWithNameSheet(habit, ready.names, onTrack = { onLink(habit.id, it) }, onDismiss = { trackingId = null })
@@ -280,6 +374,8 @@ private fun Sections(
     onDelete: (Habit) -> Unit,
     onMove: (id: String, to: Int) -> HabitError?,
     onLocked: () -> Unit,
+    onGoal: (Habit) -> Unit = {},
+    onMerge: (Habit) -> Unit = {},
 ) {
     val monthName = monthLabel(state.month, state.currentMonth)
     val listState = rememberLazyListState()
@@ -470,6 +566,7 @@ private fun Sections(
                             TrackedRowLayout(
                                 name = row.habit.name,
                                 subtitle = row.status.monthText(state.currentMonth),
+                                goal = state.goals[row.habit.id]?.written,
                                 handle = if (!handles) null else {
                                     { Handle(row.habit, lifted, moves, reorder) }
                                 },
@@ -482,6 +579,8 @@ private fun Sections(
                                     onRename = { onRename(row.habit) },
                                     onDelete = { onDelete(row.habit) },
                                     moves = moves,
+                                    goal = GoalItem(state.goals[row.habit.id]?.written, monthName) { onGoal(row.habit) },
+                                    onMerge = if (state.canMerge) ({ onMerge(row.habit) }) else null,
                                 )
                                 MoveButton(
                                     painterResource(R.drawable.ic_remove),
@@ -510,6 +609,7 @@ private fun Sections(
                             canDelete = row.habit.id !in state.usedIds,
                             onRename = { onRename(row.habit) },
                             onDelete = { onDelete(row.habit) },
+                            onMerge = if (state.canMerge) ({ onMerge(row.habit) }) else null,
                         )
                         MoveButton(
                             rememberVectorPainter(Icons.Default.Add),
@@ -685,9 +785,23 @@ private fun TrackedRowLayout(
     subtitle: String,
     handle: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
+    /** The month's goal, before the subtitle: "2 rubʿ · 12 of 14 days" (012 R26). */
+    goal: String? = null,
     trailing: @Composable RowScope.() -> Unit,
 ) {
-    if (handle == null) return HabitRowLayout(name, subtitle, trailing)
+    if (handle == null) {
+        return Row(
+            modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                GoalSubtitle(goal, subtitle)
+            }
+            trailing()
+        }
+    }
     Row(
         modifier.fillMaxWidth().heightIn(min = 64.dp).padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -696,15 +810,43 @@ private fun TrackedRowLayout(
         handle()
         Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            GoalSubtitle(goal, subtitle)
         }
         trailing()
     }
 }
 
+/** The goal in 13 sp semibold emerald, " · ", then the rest in moss (012 R26). Without a goal, the rest alone. */
+@Composable
+private fun GoalSubtitle(goal: String?, subtitle: String) {
+    val colors = MaterialTheme.colorScheme
+    val text = buildAnnotatedString {
+        if (goal != null) {
+            withStyle(SpanStyle(color = colors.primary, fontWeight = FontWeight.SemiBold)) {
+                // Isolated, so an Arabic goal and an English line keep their own directions (R21).
+                append(android.text.BidiFormatter.getInstance().unicodeWrap(goal))
+            }
+            append(" · ")
+        }
+        append(subtitle)
+    }
+    Text(text, fontSize = 13.sp, color = colors.onSurfaceVariant)
+}
+
+/** "Set goal", or "Change goal" with "2 rubʿ in December" under it (012 R27). */
+private class GoalItem(val goal: String?, val monthName: String, val onClick: () -> Unit)
+
 /** Rename, Delete for a habit that was never ticked (006 R2, R11), and Move up and Move down (009 R23). */
 @Composable
-private fun RowMenu(habit: Habit, canDelete: Boolean, onRename: () -> Unit, onDelete: () -> Unit, moves: List<Move> = emptyList()) {
+private fun RowMenu(
+    habit: Habit,
+    canDelete: Boolean,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    moves: List<Move> = emptyList(),
+    goal: GoalItem? = null,
+    onMerge: (() -> Unit)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -715,7 +857,33 @@ private fun RowMenu(habit: Habit, canDelete: Boolean, onRename: () -> Unit, onDe
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            // Set goal, Rename, Make it a goal of…, then the moves and Delete (012 R27).
+            goal?.let { item ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(if (item.goal == null) R.string.set_goal else R.string.change_goal), fontSize = 15.sp)
+                            item.goal?.let {
+                                Text(
+                                    stringResource(R.string.goal_in_month, it, item.monthName),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_target), contentDescription = null, Modifier.size(20.dp)) },
+                    onClick = { open = false; item.onClick() },
+                )
+            }
             DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { open = false; onRename() })
+            onMerge?.let { merge ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.make_it_goal_of), fontSize = 15.sp) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_merge), contentDescription = null, Modifier.size(20.dp)) },
+                    onClick = { open = false; merge() },
+                )
+            }
             moves.forEach { move ->
                 DropdownMenuItem(
                     text = { Text(stringResource(move.label)) },

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.habittracker.data.HabitRepository
 import com.example.habittracker.data.RepositoryState
+import com.example.habittracker.domain.Goal
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.MonthProgress
 import com.example.habittracker.domain.Progress
@@ -22,8 +23,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 
-/** One habit's card: its name and how it grew over a month (010 R6, R7). */
-data class HabitCard(val habit: Habit, val progress: MonthProgress)
+/** One habit's card: its name, the month's goal (012 R16, R39) and how it grew over the month (010 R6, R7). */
+data class HabitCard(val habit: Habit, val progress: MonthProgress, val goal: Goal? = null)
 
 /** One habit's card in the year view: its last 12 months (011 R13). */
 data class YearCard(val habit: Habit, val year: YearProgress)
@@ -127,7 +128,7 @@ class InsightsViewModel(
         ): InsightsUiState.Ready {
             val month = YearMonth.from(today)
             if (view == InsightsView.Year) return InsightsUiState.Ready(month, view, emptyList(), yearCards(data, today, names))
-            val cards = data.habitsFor(month).map { HabitCard(it, Progress.of(data, it.id, month, today)) }
+            val cards = data.habitsFor(month).map { HabitCard(it, Progress.of(data, it.id, month, today), data.goalOf(month, it.id)) }
             // Every card is this month's, so rule 1 ties them all: best first, then by name (011 R8).
             val sorted = Ranking.sorted(cards, { it.habit.name }, { Rank(month, it.progress.percentage) }, names)
             return InsightsUiState.Ready(month, view, sorted)
@@ -145,7 +146,7 @@ class InsightsViewModel(
             val current = YearMonth.from(today)
             // The month just ended takes over at midnight on the 1st if the new one doesn't track it (edge cases).
             val month = if (data.isLinked(current, id)) current else data.lastTrackedBefore(current, id)
-            val card = month?.let { HabitCard(habit, Progress.of(data, id, it, today)) }
+            val card = month?.let { HabitCard(habit, Progress.of(data, id, it, today), data.goalOf(it, id)) }
             val year = if (card != null && view == InsightsView.Year) YearCard(habit, Year.of(data, id, today)) else null
             return HabitChartUiState.Ready(habit, current, card, view, year)
         }

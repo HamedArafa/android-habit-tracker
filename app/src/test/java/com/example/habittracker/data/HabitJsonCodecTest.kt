@@ -43,8 +43,8 @@ class HabitJsonCodecTest {
         assertEquals(HabitJsonCodec.encode(a), HabitJsonCodec.encode(b))
     }
 
-    @Test fun `writes version 3`() {
-        assert(HabitJsonCodec.encode(TrackerData()).contains("\"version\":3"))
+    @Test fun `writes version 4`() {
+        assert(HabitJsonCodec.encode(TrackerData()).contains("\"version\":4"))
     }
 
     // ---- migration from version 1 (002 edge case: Migration) ---------------------------------

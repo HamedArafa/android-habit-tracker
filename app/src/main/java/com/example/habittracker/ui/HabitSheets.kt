@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.habittracker.R
+import androidx.compose.ui.res.painterResource
+import com.example.habittracker.domain.GoalTarget
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
@@ -84,12 +86,16 @@ private sealed interface SheetResult {
 @Composable
 fun CreateHabitSheet(
     state: MonthHabitsUiState.Ready,
-    onCreate: (name: String) -> CreateResult,
+    onCreate: (name: String, goal: GoalTarget?) -> CreateResult,
     onTrack: (id: String) -> CreateResult,
     onDismiss: () -> Unit,
 ) {
     val resources = LocalContext.current.resources
     val monthName = monthLabel(state.month, state.currentMonth)
+    // An optional first goal, under the name (012 R9, R35). It closes again for the next habit.
+    var goalOpen by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberGoalDraft()
+    var triedGoal by remember { mutableStateOf(false) }
 
     fun CreateResult.toSheet(): SheetResult = when (this) {
         is CreateResult.Rejected -> SheetResult.Refused(error)
@@ -101,15 +107,52 @@ fun CreateHabitSheet(
         title = stringResource(R.string.create_habit_for, monthName),
         confirm = stringResource(R.string.create),
         names = state.names,
-        onConfirm = { onCreate(it).toSheet() },
+        onConfirm = { name ->
+            if (goalOpen) {
+                triedGoal = true
+                if (!draft.canSave(null)) return@NameSheet SheetResult.Refused(draft.error(null, tried = true) ?: HabitError.GoalEmpty)
+            }
+            onCreate(name, if (goalOpen) draft.target else null).toSheet().also {
+                if (it is SheetResult.Next) {
+                    goalOpen = false
+                    draft = GoalDraft()
+                    triedGoal = false
+                }
+            }
+        },
         onDismiss = onDismiss,
         existing = ExistingHabits(monthName, state::tracks) { onTrack(it.id).toSheet() },
         needsText = true,
+        // An existing habit's name hides it: that habit is tracked with its last goal (R35, R9).
+        belowField = { nameTaken ->
+            if (!nameTaken) {
+                val error = draft.error(null, tried = triedGoal)
+                OptionalGoal(goalOpen, { goalOpen = it; triedGoal = false }, draft, { draft = it }, goalErrorText(error, null, draft))
+            }
+        },
+        confirmBlocked = goalOpen && draft.error(null) != null,
     ) { button -> Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { button() } }
 }
 
+/** Whether Create shows "Add a goal": not when the name is an existing habit's (012 R35, AC25). */
+internal fun showsGoalRow(names: List<Habit>, text: String): Boolean = HabitRules.nameProblem(names, text)?.existing == null
+
+/**
+ * The habit a rename to [text] would join, if [text] is another habit's name, ignoring case and spaces at the ends
+ * (012 R46, AC32). Null for a free name or the habit's own.
+ */
+internal fun joinOffer(names: List<Habit>, text: String, renaming: Habit): Habit? =
+    HabitRules.nameProblem(names, text, renaming)?.existing
+
 @Composable
-fun RenameHabitSheet(habit: Habit, names: List<Habit>, onRename: (String) -> HabitError?, onDismiss: () -> Unit) =
+fun RenameHabitSheet(
+    habit: Habit,
+    names: List<Habit>,
+    onRename: (String) -> HabitError?,
+    onDismiss: () -> Unit,
+    /** Renaming to another habit's name offers to join them; the join page does it (012 R46). */
+    onJoin: ((Habit) -> Unit)? = null,
+) =
     NameSheet(
         title = stringResource(R.string.rename_title),
         confirm = stringResource(R.string.save),
@@ -118,8 +161,12 @@ fun RenameHabitSheet(habit: Habit, names: List<Habit>, onRename: (String) -> Hab
         onDismiss = onDismiss,
         initial = habit.name,
         renaming = habit,
+        join = onJoin?.let { JoinOffer(habit, it) },
         lastRow = { RenameHint(it) },
     )
+
+/** On the rename sheet, what to do when the new name is another habit's (012 R46). */
+private class JoinOffer(val renaming: Habit, val onJoin: (Habit) -> Unit)
 
 /**
  * Only for older data, which can have two habits with one name: the month already tracks the other one, so
@@ -166,6 +213,11 @@ private fun NameSheet(
     renaming: Habit? = null,
     existing: ExistingHabits? = null,
     needsText: Boolean = false,
+    join: JoinOffer? = null,
+    /** Under the field and its status line; told whether the name is taken (012 R35). */
+    belowField: (@Composable (nameTaken: Boolean) -> Unit)? = null,
+    /** Something below the field keeps the button off (012 R35: the goal's errors). */
+    confirmBlocked: Boolean = false,
     lastRow: @Composable (button: @Composable () -> Unit) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -190,8 +242,10 @@ private fun NameSheet(
         ?.takeUnless { accepted || (it.error == HabitError.BlankName && !triedToSave) }
     val taken = problem?.existing
     val offered = taken?.takeIf { existing != null && !existing.isTracked(it.id) }
+    val joining = taken?.takeIf { join != null }
     val errorText: String? = when {
         offered != null -> null // the section that offers it says so
+        joining != null -> null // the join row says so (012 R46)
         taken != null && existing != null -> stringResource(R.string.error_already_tracked, taken.name, existing.monthName)
         taken != null -> stringResource(R.string.error_duplicate, taken.name)
         problem != null -> problem.error.message()
@@ -290,6 +344,10 @@ private fun NameSheet(
                 keyboardActions = KeyboardActions(onDone = { save() }),
             )
             StatusLine(errorText, message, count = text.trim().length)
+            belowField?.invoke(taken != null)
+            if (joining != null && join != null) {
+                JoinSection(joining, join.renaming) { join.onJoin(joining) }
+            }
             if (offered != null && existing != null) {
                 TrackSection(offered, existing.monthName) {
                     // Read again, as in save(): a second tap must not track twice.
@@ -299,7 +357,7 @@ private fun NameSheet(
             lastRow {
                 Button(
                     onClick = ::save,
-                    enabled = taken == null && !(needsText && text.isBlank()),
+                    enabled = taken == null && !(needsText && text.isBlank()) && !confirmBlocked,
                     modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 26.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -382,6 +440,42 @@ private fun TrackSection(habit: Habit, monthName: String, onTrack: () -> Unit) {
         Button(onTrack, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 18.dp)) {
             Text(stringResource(R.string.track), fontWeight = FontWeight.SemiBold)
         }
+    }
+}
+
+/**
+ * "You already have Project. Make Project 1H one of its goals?" and "Make it a goal" (012 R46), in place of the error.
+ * The button wraps under the text when it doesn't fit, as the Track row does. TalkBack announces it when it shows.
+ */
+@Composable
+private fun JoinSection(existing: Habit, renaming: Habit, onJoin: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val text = stringResource(R.string.rename_join, existing.name, renaming.name)
+    Box(
+        Modifier
+            .padding(top = 2.dp, bottom = 8.dp)
+            .fillMaxWidth()
+            .background(colors.background, RoundedCornerShape(14.dp))
+            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        SideBySideOrStacked(
+            {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_merge), contentDescription = null, Modifier.size(20.dp), tint = colors.primary)
+                    Text(bold(text, existing.name), fontSize = 14.sp, color = colors.onSurface)
+                }
+            },
+            {
+                Button(
+                    onJoin,
+                    Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer, contentColor = colors.primary),
+                ) { Text(stringResource(R.string.make_it_a_goal), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            },
+            startLines = 3,
+        )
     }
 }
 

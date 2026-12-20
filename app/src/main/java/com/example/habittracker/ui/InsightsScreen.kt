@@ -87,7 +87,7 @@ fun InsightsScreenContent(state: InsightsUiState, onAddHabits: () -> Unit, onRet
                                 // The same every day; it doesn't explain the order, the cards show it (011 R9, U5).
                                 item(key = "intro") { Intro(stringResource(R.string.insights_intro_month, monthName)) }
                                 items(state.cards, key = { it.habit.id }) { card ->
-                                    HabitCardView(card.habit.name, card.progress, InsightsPlotHeight)
+                                    HabitCardView(card.habit.name, card.progress, InsightsPlotHeight, goal = card.goal?.written)
                                 }
                             } else {
                                 item(key = "year-intro") { Intro(stringResource(R.string.insights_year_intro)) }
@@ -178,6 +178,8 @@ fun HabitChartScreenContent(
                                     card.progress,
                                     HabitPagePlotHeight,
                                     note = if (state.isPast) stringResource(R.string.habit_not_tracked_now, current) else null,
+                                    // The month's goal under "December"; the top bar keeps the name alone (012 R44).
+                                    goal = card.goal?.written,
                                 )
                             }
                         }

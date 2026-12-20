@@ -42,6 +42,8 @@ sealed interface MonthUiState {
         val habits: List<Habit>,
         /** Every day of the month, including days still to come. */
         val days: List<DayRow>,
+        /** Each habit's goal this month, by habit id, as written; habits without one aren't in it (012 R14). */
+        val goals: Map<String, String> = emptyMap(),
         val isCurrentMonth: Boolean,
         /** Older days are unlocked, in every month: every day up to today can be ticked, and a past month's habits
          *  changed (008 R18, R22). */
@@ -194,6 +196,7 @@ class MonthViewModel(
             today = today,
             habits = data.habitsFor(month),
             days = days,
+            goals = data.habitsFor(month).mapNotNull { habit -> data.goalOf(month, habit.id)?.let { habit.id to it.written } }.toMap(),
             isCurrentMonth = month == currentMonth,
             isUnlocked = unlocked,
             canGoToNextMonth = month < currentMonth,

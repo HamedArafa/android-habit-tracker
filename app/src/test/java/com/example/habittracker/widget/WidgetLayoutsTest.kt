@@ -53,7 +53,7 @@ class WidgetLayoutsTest {
 
     @Test fun `007 R12 - every widget layout, the preview included, holds only views that widgets allow`() {
         val layouts = widgetLayouts()
-        assertEquals(8, layouts.size) // 4 widths, 2 kinds of tile, the empty states and the preview
+        assertEquals(10, layouts.size) // 4 widths, 4 kinds of tile (with a goal or not, 012), the empty states and the preview
         for (layout in layouts) {
             assertTrue("$layout is missing", layout.exists())
             val wrong = parse(layout).tags().filter { it !in allowed }

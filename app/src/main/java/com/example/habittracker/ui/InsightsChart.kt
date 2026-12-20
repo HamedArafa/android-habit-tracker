@@ -141,9 +141,13 @@ internal fun HabitCardView(
     modifier: Modifier = Modifier,
     /** Before the numbers, on a habit's page when its month isn't the current one (010 R20). */
     note: String? = null,
+    /** The month's goal, on a line under the title (012 R39, R44). */
+    goal: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val percentage = progress.percentage
+    // TalkBack reads the goal after the title, with a comma (012 R19, R22).
+    val heard = goal?.let { stringResource(R.string.name_goal_a11y, title, it) } ?: title
     val daysOf = pluralStringResource(R.plurals.insights_days_of, progress.finished, progress.done, progress.finished)
     // No "12 of 18 days" under the name: the dot's "12 / 18" says it (011 T1). Only the 1st and 2nd keep a line, which
     // says why there's a "—"; a habit's page says "Not tracked in December" in its intro (R28).
@@ -151,11 +155,11 @@ internal fun HabitCardView(
         stringResource(R.string.insights_percentage_from, progress.percentageFrom.format(shortDayFormat))
     } else null
     val sentence = when {
-        percentage == null -> stringResource(R.string.insights_card_from_a11y, title, progress.percentageFrom.format(fullDayFormat))
+        percentage == null -> stringResource(R.string.insights_card_from_a11y, heard, progress.percentageFrom.format(fullDayFormat))
         // TalkBack still hears the days, which the screen shows by the dot.
-        else -> pluralStringResource(R.plurals.insights_card_past_a11y, percentage, title, listOfNotNull(note, daysOf).joinToString(", "), percentage)
+        else -> pluralStringResource(R.plurals.insights_card_past_a11y, percentage, heard, listOfNotNull(note, daysOf).joinToString(", "), percentage)
     }
-    InsightsCard(title, percentage, subtitle, sentence, modifier) { ProgressChart(progress, plotHeight) }
+    InsightsCard(title, percentage, subtitle, sentence, modifier, goal) { ProgressChart(progress, plotHeight) }
 }
 
 /**
@@ -169,6 +173,8 @@ internal fun InsightsCard(
     subtitle: String?,
     sentence: String,
     modifier: Modifier = Modifier,
+    /** A line under the name in moss, ending "…": the goal (012 R39), or "1 h since Nov" (R40). */
+    goal: String? = null,
     chart: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -182,17 +188,20 @@ internal fun InsightsCard(
         Row(
             Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = sentence },
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = if (subtitle == null) Alignment.Bottom else Alignment.Top,
+            verticalAlignment = if (subtitle == null && goal == null) Alignment.Bottom else Alignment.Top,
         ) {
-            val name = Modifier.weight(1f).let { if (subtitle == null) it.alignByBaseline() else it }
+            // One row only without a line under the name (011 T1); with one, the name and the number top-aligned.
+            val oneRow = subtitle == null && goal == null
+            val name = Modifier.weight(1f).let { if (oneRow) it.alignByBaseline() else it }
             Column(name, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                goal?.let { Text(it, fontSize = 13.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 subtitle?.let { Text(it, fontSize = 13.sp, color = colors.onSurfaceVariant) }
             }
             // The em dash before the 3rd: nothing to say yet (010 R17).
             Text(
                 percentage?.let { formatPercent(it) } ?: "—",
-                Modifier.let { if (subtitle == null) it.alignByBaseline() else it },
+                Modifier.let { if (oneRow) it.alignByBaseline() else it },
                 fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
             )
         }

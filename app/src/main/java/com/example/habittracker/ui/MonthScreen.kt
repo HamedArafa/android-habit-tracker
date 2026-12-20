@@ -119,6 +119,14 @@ internal val MinHabitColumnWidth = 58.dp
 /** With fewer habits, the columns share the width up to this (009 R5). */
 internal val MaxHabitColumnWidth = 96.dp
 private val HeaderHeight = 60.dp
+/** In a month where at least one goal shows on its header (012 R25). */
+private val GoalHeaderHeight = 68.dp
+/** A goal shows on its column only if it fits whole in the column less this (012 R24). */
+private val GoalMargin = 4.dp
+private val GoalSize = 11.sp
+
+/** Whether a goal [goalWidth] wide shows whole on a column [columnWidth] wide; else it isn't shown (012 R24). */
+internal fun goalFits(goalWidth: Float, columnWidth: Float, margin: Float): Boolean = goalWidth <= columnWidth - margin
 private val DayHeight = 48.dp
 private val FutureDayHeight = 44.dp
 private val BoxSize = 22.dp
@@ -482,6 +490,16 @@ private fun HabitGrid(state: MonthUiState.Ready, actions: GridActions) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = GridEdge)) {
         val columnWidth = habitColumnWidth(maxWidth - RowPadding * 2 - dateColumnWidth, order.size)
         val columnPx = with(density) { columnWidth.toPx() }
+        // The goals that fit their column whole at this font size; the others aren't shown on Month (012 R23, R24).
+        val goalStyle = LocalTextStyle.current.copy(fontSize = GoalSize, fontWeight = FontWeight.SemiBold)
+        val goalMeasurer = rememberTextMeasurer()
+        val shownGoals = remember(state.goals, columnPx, goalStyle, density) {
+            val margin = with(density) { GoalMargin.toPx() }
+            state.goals.filterValues { goal ->
+                goalFits(goalMeasurer.measure(goal, goalStyle, maxLines = 1, softWrap = false).size.width.toFloat(), columnPx, margin)
+            }
+        }
+        val headerHeight = if (shownGoals.isEmpty()) HeaderHeight else GoalHeaderHeight
 
         /** Moves [habit] by [by] places now, for TalkBack's actions (009 R23), and says where it is. */
         fun step(habit: Habit, by: Int) {
@@ -568,11 +586,14 @@ private fun HabitGrid(state: MonthUiState.Ready, actions: GridActions) {
                 drag = drag,
                 rtl = rtl,
                 lifted = { Modifier },
-                modifier = Modifier.height(HeaderHeight),
+                modifier = Modifier.heightIn(min = headerHeight),
             ) { habit ->
                 val index = order.indexOf(habit)
                 HabitHeader(
                     habit = habit,
+                    goal = state.goals[habit.id],
+                    showsGoal = habit.id in shownGoals,
+                    height = headerHeight - 4.dp,
                     percentage = state.completion?.get(habit.id),
                     percentageFrom = state.percentageFrom,
                     monthName = monthName,
@@ -688,6 +709,10 @@ private fun LockButton(unlocked: Boolean, onClick: () -> Unit) {
 @Composable
 private fun HabitHeader(
     habit: Habit,
+    /** The month's goal, read by TalkBack whether or not it shows (012 R24, R25). */
+    goal: String?,
+    showsGoal: Boolean,
+    height: Dp,
     percentage: Int?,
     percentageFrom: LocalDate,
     monthName: String,
@@ -698,7 +723,8 @@ private fun HabitHeader(
 ) {
     // Each language writes the percent sign and the digits its own way.
     val text = percentage?.let { NumberFormat.getPercentInstance().format(it / 100.0) }
-    val description = stringResource(R.string.habit_header_description, habit.name, monthName)
+    val named = goal?.let { stringResource(R.string.name_goal_a11y, habit.name, it) } ?: habit.name
+    val description = stringResource(R.string.habit_header_description, named, monthName)
     val completion = if (text != null) stringResource(R.string.completion_description, habit.name, text)
     else stringResource(R.string.completion_from_description, habit.name, percentageFrom.format(fullDayFormat))
     val actions = moves.map { (label, move) -> CustomAccessibilityAction(stringResource(label)) { move(); true } }
@@ -706,7 +732,7 @@ private fun HabitHeader(
     Column(
         Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .heightIn(min = height)
             .then(if (isLifted) Modifier.shadow(6.dp, shape).background(MaterialTheme.colorScheme.primaryContainer, shape) else Modifier)
             .clickable(onClick = onClick)
             // A finger held on the name lifts the column, or explains the lock; letting go then opens nothing.
@@ -718,7 +744,7 @@ private fun HabitHeader(
                 customActions = actions
             }
             .padding(horizontal = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(if (showsGoal) 2.dp else 3.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -730,6 +756,19 @@ private fun HabitHeader(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        // Between the name and the percentage, only when it fits whole: never cut (012 R23, R24).
+        if (showsGoal && goal != null) {
+            Text(
+                goal,
+                textAlign = TextAlign.Center,
+                fontSize = GoalSize,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Text(
             text ?: stringResource(R.string.no_percentage),
             fontSize = 11.sp,

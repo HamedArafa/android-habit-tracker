@@ -94,6 +94,8 @@ data class MonthPoint(
     /** Ticks among the finished days, only counted in a month that tracked the habit. */
     val done: Int,
     val finished: Int,
+    /** The month's goal for the habit, only in a month that tracked it (012 R5, R17). */
+    val goal: Goal? = null,
 ) {
     /** The point's height; null when not tracked, or for the current month on its 1st and 2nd (R15, 010 R17). */
     val percentage: Int? get() = if (tracked) Progress.percentage(done, finished) else null
@@ -112,6 +114,49 @@ data class YearProgress(val months: List<MonthPoint>) {
 
     /** month(habit) of R8: the last of these months that tracked it, or null if none did. */
     val lastTracked: MonthPoint? get() = tracked.lastOrNull()
+
+    /**
+     * One line per goal on the chart (012 R17, R41), numbered by when it first appears in a tracked month; the
+     * months with no goal are a line too ([GoalLine.goal] null). A habit with one goal, or none, has one line.
+     */
+    val lines: List<GoalLine> by lazy {
+        tracked.groupBy { it.goal?.id }.values.map { points -> GoalLine(0, points.first().goal, points.map { it.month }) }
+            .sortedBy { it.months.first() }.mapIndexed { index, line -> line.copy(index = index) }
+    }
+
+    /** The line [month] is on, or null when it wasn't tracked. */
+    fun lineOf(month: YearMonth): GoalLine? = lines.firstOrNull { month in it.months }
+
+    /** This month's goal, when it tracks the habit with one (012 R40). */
+    val goalNow: Goal? get() = current.takeIf { it.tracked }?.goal
+
+    /**
+     * The first month of the run at this month's goal, when the run ends inside the 12 months at a tracked month with
+     * another goal or none (012 R40, U3). Months not tracked don't end it. Null: show the goal alone, or nothing.
+     */
+    val goalSince: YearMonth? get() {
+        val goal = goalNow ?: return null
+        var start = current.month
+        for (point in months.dropLast(1).asReversed()) {
+            if (!point.tracked) continue
+            if (point.goal?.id != goal.id) return start
+            start = point.month
+        }
+        return null
+    }
+}
+
+/**
+ * A goal's line over the 12 months (012 R41): [index] from 0 in order of first appearance, [goal] null for the
+ * months with no goal (labelled with the habit's name), [months] the tracked months at it, oldest first.
+ */
+data class GoalLine(val index: Int, val goal: Goal?, val months: List<YearMonth>) {
+    /** Runs of months that follow each other, for the legend: "May–Jul, Oct" (012 R42). */
+    val runs: List<ClosedRange<YearMonth>> get() = months.fold(mutableListOf<ClosedRange<YearMonth>>()) { runs, month ->
+        val last = runs.lastOrNull()
+        if (last != null && last.endInclusive.plusMonths(1) == month) runs[runs.size - 1] = last.start..month else runs += month..month
+        runs
+    }
 }
 
 /** What R8 sorts by: month(habit), percentage(habit), then the name. */
@@ -137,6 +182,7 @@ object Year {
                 beforeData = first == null || month < first,
                 done = if (tracked) ticks[month].orEmpty().count { it <= finished } else 0,
                 finished = finished,
+                goal = if (tracked) data.goalOf(month, id) else null,
             )
         })
     }

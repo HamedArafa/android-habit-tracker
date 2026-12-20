@@ -10,7 +10,7 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /** One habit of the Today widget (007 R1, R2). */
-data class TodayTile(val id: String, val name: String, val done: Boolean)
+data class TodayTile(val id: String, val name: String, val done: Boolean, val goal: String? = null)
 
 /** What the Today widget shows. Worked out from the data alone, so it can be tested without a phone. */
 sealed interface TodayWidgetContent {
@@ -61,7 +61,7 @@ object TodayWidgetModel {
             habits.isEmpty() -> TodayWidgetContent.Empty(EmptyReason.NoneTracked, month)
             else -> {
                 val done = data.completedOn(today)
-                TodayWidgetContent.Tiles(today, habits.map { TodayTile(it.id, it.name, it.id in done) })
+                TodayWidgetContent.Tiles(today, habits.map { TodayTile(it.id, it.name, it.id in done, data.goalOf(month, it.id)?.written) })
             }
         }
     }

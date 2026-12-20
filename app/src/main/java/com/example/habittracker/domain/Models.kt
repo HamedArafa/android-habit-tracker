@@ -3,14 +3,40 @@ package com.example.habittracker.domain
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** A habit. Names are global: there is one name per habit, shown in every month (002 R10). */
-data class Habit(val id: String, val name: String)
+/**
+ * A habit. Names are global: there is one name per habit, shown in every month (002 R10). So are its [goals], in
+ * the order they were made; which one a month uses is in [TrackerData.monthGoals] (012 R3, R5).
+ */
+data class Habit(val id: String, val name: String, val goals: List<Goal> = emptyList()) {
+    fun goal(id: String?): Goal? = id?.let { goalId -> goals.firstOrNull { it.id == goalId } }
+}
+
+/** One of a habit's goals: what counts as done for it in the months that use it (012 R1, R2). */
+data class Goal(val id: String, val target: GoalTarget) {
+    /** How it is written everywhere (012 R21). */
+    val written: String get() = target.written
+}
+
+/** A goal is a value or a duration, never both (012 R2). */
+sealed interface GoalTarget {
+    val written: String
+
+    /** A few words, as typed and trimmed: "2 rubʿ", "in the mosque". */
+    data class Words(val text: String) : GoalTarget {
+        override val written: String get() = text.trim()
+    }
+
+    /** A time from 1 minute to 24 hours, written by 012 R2's table. */
+    data class Time(val minutes: Int) : GoalTarget {
+        override val written: String get() = Goals.writeMinutes(minutes)
+    }
+}
 
 /** One entry per habit ticked on a given day. Absence means "not done". */
 data class Completion(val date: LocalDate, val habitId: String)
 
 /**
- * Everything the app persists (data format version 3).
+ * Everything the app persists (data format version 4).
  *
  * [habits] are all habits in creation order, tracked or not.
  *
@@ -22,20 +48,38 @@ data class Completion(val date: LocalDate, val habitId: String)
  *
  * Checkmarks are stored per date and habit id and are never removed by unlinking (002 R5), so linking a
  * habit again in the same month brings them back.
+ *
+ * [monthGoals] holds, per month, the goal of each tracked habit that has one there: habit id to goal id (012 R5).
+ * Its months are months of [links], and a month uses the goals of the entry it takes its links from, so a new
+ * month keeps the goals of the month before as it keeps its habits (012 R6). A habit without an entry has no goal.
  */
 data class TrackerData(
     val habits: List<Habit> = emptyList(),
     val links: Map<YearMonth, List<String>> = emptyMap(),
     val completions: Set<Completion> = emptySet(),
+    val monthGoals: Map<YearMonth, Map<String, String>> = emptyMap(),
 ) {
     private val byId: Map<String, Habit> by lazy { habits.associateBy { it.id } }
 
     fun habit(id: String): Habit? = byId[id]
 
-    fun linkedIds(month: YearMonth): List<String> {
-        links[month]?.let { return it }
-        val previous = links.keys.filter { it < month }.maxOrNull() ?: return emptyList()
-        return links.getValue(previous)
+    /** The month whose entry in [links] (and [monthGoals]) [month] uses: its own, or the nearest earlier one. */
+    fun entryMonth(month: YearMonth): YearMonth? =
+        if (month in links) month else links.keys.filter { it < month }.maxOrNull()
+
+    fun linkedIds(month: YearMonth): List<String> = entryMonth(month)?.let { links.getValue(it) } ?: emptyList()
+
+    /** The goals of [month]'s tracked habits that have one: habit id to goal id (012 R5). */
+    fun monthGoalIds(month: YearMonth): Map<String, String> = entryMonth(month)?.let { monthGoals[it] } ?: emptyMap()
+
+    /** [id]'s goal in [month], or null when it has none there or isn't tracked (012 R5). */
+    fun goalOf(month: YearMonth, id: String): Goal? = habit(id)?.goal(monthGoalIds(month)[id])
+
+    /** The months from the first one with habits to [through] that use goal [goalId] of habit [id] (012 R10). */
+    fun monthsUsing(id: String, goalId: String, through: YearMonth): List<YearMonth> {
+        val first = links.keys.minOrNull() ?: return emptyList()
+        return generateSequence(first) { it.plusMonths(1) }.takeWhile { it <= through }
+            .filter { monthGoalIds(it)[id] == goalId }.toList()
     }
 
     fun isLinked(month: YearMonth, id: String): Boolean = id in linkedIds(month)

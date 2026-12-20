@@ -7,7 +7,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -38,8 +45,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,9 +59,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.habittracker.R
+import com.example.habittracker.domain.GoalLine
 import com.example.habittracker.domain.MonthPoint
 import com.example.habittracker.domain.YearProgress
 import com.example.habittracker.ui.theme.LocalGridColors
+import com.example.habittracker.ui.theme.LocalIsDark
 import java.time.YearMonth
 import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
@@ -64,6 +76,8 @@ internal val HabitPageYearPlotHeight = 160.dp
 /** Room above the plot for "100 %" and for the current month's value at 100 % (R14). */
 private val YearBandHeight = 16.dp
 private val YearLabelsHeight = 24.dp
+/** Above the band, the names of goals where they start, on a chart with more than one goal (012 R41a). */
+private val GoalLabelsHeight = 16.dp
 
 /**
  * Where things go on the year's chart (011 R14 to R17): 12 equal slots, each month's point at its slot's centre and
@@ -113,21 +127,155 @@ internal object YearGeometry {
     /** The month's first letter, as the language writes it: "J F M A M J J A S O N D" (R16). */
     fun letter(month: YearMonth, locale: Locale = Locale.getDefault()): String =
         month.month.getDisplayName(DateTextStyle.NARROW, locale)
+
+    /** The four colours and markers; from the 5th goal they repeat from the 1st (012 R41). */
+    const val GOAL_STYLES = 4
+
+    fun style(line: GoalLine): Int = line.index % GOAL_STYLES
+
+    /** The line each month is on, by index, or null when it wasn't tracked (012 R17). */
+    fun lineIndexes(year: YearProgress): List<Int?> = year.months.map { year.lineOf(it.month)?.index }
+
+    /**
+     * Between two months that follow each other and both have a point: solid when they are at the same goal, a
+     * dashed hand-over in the new goal's colour when it changes (012 R41). [Segment.line] is the colour's line.
+     */
+    data class Segment(val from: Int, val to: Int, val dashed: Boolean, val line: Int)
+
+    fun segments(values: List<Int?>, lines: List<Int?>): List<Segment> = (0 until values.size - 1).mapNotNull { i ->
+        if (values[i] == null || values[i + 1] == null) return@mapNotNull null
+        val a = lines[i] ?: return@mapNotNull null
+        val b = lines[i + 1] ?: return@mapNotNull null
+        Segment(i, i + 1, dashed = a != b, line = b)
+    }
+
+    /**
+     * The months where a goal first appears and gets its name above the plot (012 R41a), as (line, month index):
+     * not goal 1, not a goal coming back, and only where the month has a point.
+     */
+    fun labelled(year: YearProgress): List<Pair<GoalLine, Int>> = year.lines.drop(1).mapNotNull { line ->
+        val index = year.months.indexOfFirst { it.month == line.months.first() }
+        if (index < 0 || year.months[index].percentage == null) null else line to index
+    }
+
+    /**
+     * Which labels are drawn, given where each starts and its width, in drawing order: one that would come within
+     * [gap] of the ones before is left out (012 R41a). Positions are in pixels from the left, in either direction.
+     */
+    fun keepLabels(starts: List<Float>, widths: List<Float>, gap: Float): List<Boolean> {
+        var end = Float.NEGATIVE_INFINITY
+        var start = Float.POSITIVE_INFINITY
+        return starts.indices.map { i ->
+            val s = starts[i]
+            val e = s + widths[i]
+            val clear = s >= end + gap || e <= start - gap
+            if (clear) {
+                end = maxOf(end, e)
+                start = minOf(start, s)
+            }
+            clear
+        }
+    }
 }
 
-/** One habit over the last 12 months: its head and its line (011 R13 to R17). */
+/** One habit over the last 12 months: its head, its lines and their legend (011 R13 to R17, 012 R17, R40 to R42). */
 @Composable
 internal fun YearCardView(title: String, year: YearProgress, plotHeight: Dp, modifier: Modifier = Modifier) {
     val percentage = year.percentage
     val now = year.current
-    val sentence = when {
+    val base = when {
         year.trackedMonths == 0 -> stringResource(R.string.insights_year_none_a11y, title)
         percentage == null -> stringResource(R.string.insights_year_a11y_no_percent, title, year.done, year.finished)
         now.percentage == null -> stringResource(R.string.insights_year_a11y_no_now, title, year.done, year.finished, percentage)
         else -> stringResource(R.string.insights_year_a11y, title, year.done, year.finished, percentage, now.month.format(monthNameFormat), now.percentage!!)
     }
-    // The name alone: no "214 of 293 days" under it (011 T1, R28).
-    InsightsCard(title, percentage, subtitle = null, sentence = sentence, modifier = modifier) { YearChart(year, plotHeight) }
+    // With two goals or more, TalkBack lists them in order: "Fajr January to June, in the mosque July to December." (R17)
+    val and = stringResource(R.string.runs_and)
+    val runTemplate = stringResource(R.string.month_run_a11y) // "%1$s to %2$s", filled in below
+    val goals = year.lines.takeIf { it.size > 1 }?.map { line ->
+        val runs = line.runs.joinToString(and) { run ->
+            if (run.start == run.endInclusive) run.start.format(monthNameFormat)
+            else runTemplate.format(run.start.format(monthNameFormat), run.endInclusive.format(monthNameFormat))
+        }
+        stringResource(R.string.goal_months_a11y, line.goal?.written ?: title, runs)
+    }
+    val sentence = goals?.let { "$base ${it.joinToString(", ")}." } ?: base
+    // The goal now, and since when it has run (R40). The name alone otherwise (011 T1, R28).
+    val goalLine = year.goalNow?.let { goal ->
+        year.goalSince?.let { stringResource(R.string.goal_since, goal.written, it.format(shortMonthNameFormat)) } ?: goal.written
+    }
+    InsightsCard(title, percentage, subtitle = null, sentence = sentence, modifier = modifier, goal = goalLine) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            YearChart(year, plotHeight)
+            if (year.lines.size > 1) GoalLegend(year, title)
+        }
+    }
+}
+
+/** The colour of [line] on this theme (012 R41). */
+@Composable
+private fun goalColor(line: GoalLine): Color {
+    val lines = LocalGridColors.current.goalLines
+    return lines.getOrElse(YearGeometry.style(line)) { LocalGridColors.current.chartLine }
+}
+
+/** A goal's marker: circle 6 dp, square 6 dp, diamond 8 dp, triangle 8 dp (012 R41). [scale] for the labels. */
+private fun DrawScope.drawMarker(style: Int, center: Offset, color: Color, scale: Float = 1f) {
+    when (style) {
+        0 -> drawCircle(color, radius = 3.dp.toPx() * scale, center = center)
+        1 -> {
+            val half = 3.dp.toPx() * scale
+            drawRect(color, topLeft = Offset(center.x - half, center.y - half), size = Size(half * 2, half * 2))
+        }
+        2 -> {
+            val half = 4.dp.toPx() * scale
+            drawPath(Path().apply {
+                moveTo(center.x, center.y - half); lineTo(center.x + half, center.y)
+                lineTo(center.x, center.y + half); lineTo(center.x - half, center.y); close()
+            }, color)
+        }
+        else -> {
+            val half = 4.dp.toPx() * scale
+            drawPath(Path().apply {
+                moveTo(center.x, center.y - half); lineTo(center.x + half, center.y + half * 0.75f)
+                lineTo(center.x - half, center.y + half * 0.75f); close()
+            }, color)
+        }
+    }
+}
+
+/** Under the month letters, one entry per goal: its line and marker, its name and its months (012 R42). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoalLegend(year: YearProgress, title: String) {
+    val colors = MaterialTheme.colorScheme
+    FlowRow(
+        Modifier.fillMaxWidth().clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        year.lines.forEach { line ->
+            val color = goalColor(line)
+            val style = YearGeometry.style(line)
+            val months = line.runs.joinToString(", ") { run ->
+                if (run.start == run.endInclusive) run.start.format(shortMonthNameFormat)
+                else run.start.format(shortMonthNameFormat) + "–" + run.endInclusive.format(shortMonthNameFormat)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Canvas(Modifier.size(width = 14.dp, height = 10.dp)) {
+                    val y = size.height / 2
+                    drawLine(color, Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
+                    drawMarker(style, Offset(size.width / 2, y), color)
+                }
+                Text(
+                    line.goal?.written ?: title,
+                    Modifier.widthIn(max = 200.dp),
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(months, fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1)
+            }
+        }
+    }
 }
 
 /** A line through the months, broken where a month didn't track the habit (011 R14 to R17). */
@@ -148,6 +296,14 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
     val values = points.map { it.percentage }
     val last = points.lastIndex
 
+    // A line per goal (012 R41): with one goal, or none, the chart is as in 011.
+    val manyGoals = year.lines.size > 1
+    val lineIndexes = YearGeometry.lineIndexes(year)
+    val lineColors = year.lines.map { goalColor(it) }
+    val isDark = LocalIsDark.current
+    val labelled = if (manyGoals) YearGeometry.labelled(year) else emptyList()
+    val labelBand = if (labelled.isNotEmpty()) GoalLabelsHeight else 0.dp
+
     var width by remember { mutableStateOf(0f) }
     var reading by remember(year) { mutableStateOf<Int?>(null) }
     var released by remember { mutableStateOf(0) }
@@ -161,7 +317,7 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
         if (width > 0) reading = YearGeometry.monthAt(x, width, rtl)
     }
 
-    Box(Modifier.fillMaxWidth().height(YearBandHeight + plotHeight + YearLabelsHeight).onSizeChanged { width = it.width.toFloat() }) {
+    Box(Modifier.fillMaxWidth().height(labelBand + YearBandHeight + plotHeight + YearLabelsHeight).onSizeChanged { width = it.width.toFloat() }) {
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -181,7 +337,7 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
                     )
                 },
         ) {
-            val top = YearBandHeight.toPx()
+            val top = (labelBand + YearBandHeight).toPx()
             val h = plotHeight.toPx()
             val bottom = top + h
             val w = size.width
@@ -202,7 +358,29 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
             }
 
             // Each run of tracked months: the sage area, then the emerald line (R14). A run of one is just its dot.
-            for (run in YearGeometry.runs(values)) {
+            // With more than one goal, one area for all of them, lighter, and a line per goal (012 R41).
+            if (manyGoals) {
+                val area = chart.chartArea.copy(alpha = chart.chartArea.alpha * if (isDark) 0.5f else 0.7f)
+                for (run in YearGeometry.runs(values)) {
+                    val at = run.map { Offset(x(it), y(values[it]!!)) }
+                    if (at.size < 2) continue
+                    drawPath(Path().apply {
+                        moveTo(at.first().x, bottom)
+                        at.forEach { lineTo(it.x, it.y) }
+                        lineTo(at.last().x, bottom)
+                        close()
+                    }, area)
+                }
+                val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()))
+                for (segment in YearGeometry.segments(values, lineIndexes)) {
+                    val from = Offset(x(segment.from), y(values[segment.from]!!))
+                    val to = Offset(x(segment.to), y(values[segment.to]!!))
+                    val color = lineColors[segment.line]
+                    if (segment.dashed) drawLine(color, from, to, 1.5.dp.toPx(), pathEffect = dash)
+                    else drawLine(color, from, to, 2.dp.toPx(), cap = StrokeCap.Round)
+                }
+            }
+            for (run in if (manyGoals) emptyList() else YearGeometry.runs(values)) {
                 val at = run.map { Offset(x(it), y(values[it]!!)) }
                 if (at.size > 1) {
                     val area = Path().apply {
@@ -226,6 +404,10 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
                     value != null && i == last -> {
                         drawCircle(colors.surfaceContainerLowest, radius = 6.dp.toPx(), center = Offset(x(i), y(value)))
                         drawCircle(chart.chartDot, radius = 4.dp.toPx(), center = Offset(x(i), y(value)))
+                    }
+                    value != null && manyGoals -> {
+                        val line = year.lines[lineIndexes[i]!!]
+                        drawMarker(YearGeometry.style(line), Offset(x(i), y(value)), lineColors[line.index])
                     }
                     value != null -> drawCircle(chart.chartLine, radius = 2.dp.toPx(), center = Offset(x(i), y(value)))
                     i in dashes -> {
@@ -251,13 +433,48 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
                 drawText(text, topLeft = Offset(x(i) - text.size.width / 2f, labelTop))
             }
 
+            // Where a goal first appears, its name above the plot with its marker, and a dotted guide down to its first
+            // point (012 R41a). Hidden from TalkBack, which reads the card's sentence.
+            if (labelled.isNotEmpty()) {
+                val gap = 6.dp.toPx()
+                val markerRoom = 10.dp.toPx()
+                val texts = labelled.map { (line, _) ->
+                    measurer.measure(line.goal?.written ?: "", small.copy(color = lineColors[line.index], fontWeight = FontWeight.SemiBold))
+                }
+                val widths = texts.map { it.size.width + markerRoom }
+                val starts = labelled.mapIndexed { n, (_, i) ->
+                    val w0 = widths[n]
+                    val start = if (rtl) x(i) + gap - w0 else x(i) - gap
+                    start.coerceIn(0f, (w - w0).coerceAtLeast(0f))
+                }
+                // In the order the goals start; right to left, the labels go leftwards and keepLabels sees that too.
+                val keep = YearGeometry.keepLabels(starts, widths, gap)
+                val guide = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 2.dp.toPx()))
+                labelled.forEachIndexed { n, (line, i) ->
+                    if (!keep[n]) return@forEachIndexed
+                    val color = lineColors[line.index]
+                    val text = texts[n]
+                    val labelTop = (GoalLabelsHeight.toPx() - text.size.height) / 2f
+                    val markerX = if (rtl) starts[n] + widths[n] - markerRoom / 2 else starts[n] + markerRoom / 2
+                    drawMarker(YearGeometry.style(line), Offset(markerX, labelTop + text.size.height / 2f), color, scale = 0.8f)
+                    drawText(text, topLeft = Offset(if (rtl) starts[n] else starts[n] + markerRoom, labelTop))
+                    drawLine(
+                        color.copy(alpha = 0.6f),
+                        Offset(x(i), labelTop + text.size.height),
+                        Offset(x(i), y(values[i]!!) - 5.dp.toPx()),
+                        1.dp.toPx(),
+                        pathEffect = guide,
+                    )
+                }
+            }
+
             reading?.let { i -> drawLine(colors.onSurface.copy(alpha = 0.5f), Offset(x(i), top), Offset(x(i), bottom), line) }
         }
 
         reading?.let { i -> YearReadout(points[i], i == last, x = YearGeometry.x(i, width, rtl), width = width) }
 
         // TalkBack moves month by month (R17). The drawing itself says nothing.
-        MonthsForTalkBack(points, Modifier.fillMaxWidth().height(YearBandHeight + plotHeight))
+        MonthsForTalkBack(points, Modifier.fillMaxWidth().height(labelBand + YearBandHeight + plotHeight))
     }
 }
 
@@ -278,12 +495,21 @@ private fun YearReadout(point: MonthPoint, isNow: Boolean, x: Float, width: Floa
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .clearAndSetSemantics { },
     ) {
+        val goal = point.goal?.written
         val head = when {
             !point.tracked -> stringResource(R.string.insights_month_not_tracked, name)
+            goal != null && isNow -> stringResource(R.string.readout_goal_now, name, goal, point.done, point.finished)
+            goal != null -> stringResource(R.string.readout_goal, name, goal, point.done, point.finished)
             isNow -> stringResource(R.string.insights_month_now, name, point.done, point.finished)
             else -> stringResource(R.string.insights_month_readout, name, point.done, point.finished)
         }
-        Text(head, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = colors.inverseOnSurface)
+        // With a goal, the month and the goal in bold, the days after them in regular (012 R43).
+        val boldEnd = goal?.let { head.indexOf(it).takeIf { at -> at >= 0 }?.plus(it.length) } ?: head.length
+        val text = buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(head.substring(0, boldEnd)) }
+            append(head.substring(boldEnd))
+        }
+        Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = colors.inverseOnSurface)
         point.percentage?.let {
             Text(formatPercent(it), fontSize = 12.sp, lineHeight = 16.sp, color = colors.inverseOnSurface)
         }
@@ -296,7 +522,9 @@ private fun MonthsForTalkBack(points: List<MonthPoint>, modifier: Modifier) {
     // The Row mirrors itself in right to left, so the oldest month is always first in reading order.
     Row(modifier) {
         points.forEachIndexed { i, point ->
-            val name = point.month.format(monthNameFormat)
+            // "March, 2 rubʿ, 19 of 31 days, 60 percent": the goal after the month, with a comma (012 R19).
+            val month = point.month.format(monthNameFormat)
+            val name = point.goal?.let { stringResource(R.string.name_goal_a11y, month, it.written) } ?: month
             val percentage = point.percentage
             val text = when {
                 !point.tracked -> stringResource(R.string.insights_month_not_tracked_a11y, name)
