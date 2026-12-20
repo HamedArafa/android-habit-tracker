@@ -37,6 +37,20 @@ class WidgetLayoutsTest {
         return listOf(tagName) + (0 until children.length).mapNotNull { children.item(it) as? Element }.flatMap { it.tags() }
     }
 
+    @Test fun `007 R3 - a restart or an update of the app redraws the widget, which sets its midnight alarm again`() {
+        val manifest = parse(File("src/main/AndroidManifest.xml"))
+        val receiver = (0 until manifest.getElementsByTagName("receiver").length)
+            .map { manifest.getElementsByTagName("receiver").item(it) as Element }
+            .single { it.getAttribute("android:name") == ".widget.TodayWidgetProvider" }
+        val actions = (0 until receiver.getElementsByTagName("action").length)
+            .map { (receiver.getElementsByTagName("action").item(it) as Element).getAttribute("android:name") }
+        assertTrue(actions.toString(), "android.intent.action.BOOT_COMPLETED" in actions)
+        assertTrue(actions.toString(), "android.intent.action.MY_PACKAGE_REPLACED" in actions)
+        val permissions = (0 until manifest.getElementsByTagName("uses-permission").length)
+            .map { (manifest.getElementsByTagName("uses-permission").item(it) as Element).getAttribute("android:name") }
+        assertTrue("without it, BOOT_COMPLETED never comes", "android.permission.RECEIVE_BOOT_COMPLETED" in permissions)
+    }
+
     @Test fun `007 R12 - every widget layout, the preview included, holds only views that widgets allow`() {
         val layouts = widgetLayouts()
         assertEquals(8, layouts.size) // 4 widths, 2 kinds of tile, the empty states and the preview

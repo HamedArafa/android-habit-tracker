@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- To set the widget's midnight alarm again after the phone restarts (007 R3). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <application
         android:name=".HabitTrackerApp"
         android:icon="@mipmap/ic_launcher"
@@ -17,7 +20,8 @@
             </intent-filter>
         </activity>
 
-        <!-- The Today widget (007). Times and languages that change redraw it. -->
+        <!-- The Today widget (007). Times and languages that change redraw it, and a restart or an update of the
+             app, which clear its midnight alarm. -->
         <receiver
             android:name=".widget.TodayWidgetProvider"
             android:exported="false"
@@ -27,6 +31,8 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.LOCALE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

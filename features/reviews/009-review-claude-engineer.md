@@ -23,10 +23,11 @@ When you work on a finding, update its Status here: `Open`, `Fixed (commit)`, `A
 | E4  | The week line's colour: the spec and the canvas differ               | Design, R9   | Designer       | Fixed (67fb574: the canvas's colours, v1.4 review, V2) |
 | E5  | The phone's theme shows for a moment when the app opens              | Build, R16   | Small          | Deferred (v1.5); check on a phone (v1.4) |
 | E6  | Settings shows version 1.1                                           | Release      | Before release | Fixed (67fb574: version 1.4) |
-| E7  | A move the rules refuse leaves the screen in the moved order         | Build, R20   | Small          | Deferred (v1.5) |
+| E7  | A move the rules refuse leaves the screen in the moved order         | Build, R20   | Small          | Fixed (not committed yet): the month's order comes back when the rules refuse a move |
 | E8  | The launcher icon has the word at every size                         | Platform, R14 | Accepted      | Accepted (Android draws one foreground at every size; the themed icon is the arch alone) |
 | E9  | A stray copy of the 008 spec is staged in `features/reviews/`        | Repository   | Before commit  | Fixed (unstaged and left out of every commit; the file stays on disk, untracked) |
 | E10 | بناء didn't show with Light chosen on a dark phone                   | Build, R16   | Before release | Fixed (67fb574); check on a phone (v1.4) |
+| E11 | Drag and drop on <Month> habits didn't work when the handle was held | Build, R22   | Before release | Fixed (not committed yet); check on a phone |
 
 ## What works
 - **The order is the month's list of habits, which already existed** (R20). Month's columns, <Month> habits and the
@@ -95,6 +96,16 @@ v1.3 didn't change it). The canvas draws "Version 1.4".
 refuse, the screen keeps showing the moved order until the month's habits change. Today this can't happen: the
 screen allows a drag only when the rules would accept it, and the lock can't change during a drag.
 **Proposal:** put the order back when `moveHabit` returns an error, so it stays true if the rules change.
+
+## E11: Drag and drop on <Month> habits didn't work when the handle was held
+**Found on a phone (20 December):** dragging a habit on the month's habits page didn't move it.
+**Why:** the handle only started dragging once the finger moved, and the whole row also lifts on a long press. A
+finger held still on the handle for half a second set off the row's long press, which lifted the row a second time
+and took every event from then on, so the handle's drag was cancelled and the row went back to its place.
+**Fix:** the handle lifts the row as soon as it is touched and keeps the gesture until the finger is let go, as R22
+asks. The row's long press does nothing while a row is already lifted (`LiftAndDrag.busy`). The gesture can't be
+tested on the JVM: check on a phone that holding the handle, then moving, carries the row, and that a long press on
+the row still works.
 
 ## E8: The launcher icon has the word at every size
 R14 asks for the arch alone under 40 dp. Android draws an app's icon from one foreground at every size, so the

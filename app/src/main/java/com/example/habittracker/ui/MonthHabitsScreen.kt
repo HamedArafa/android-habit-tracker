@@ -6,7 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -15,9 +16,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
@@ -75,7 +77,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -277,7 +278,7 @@ private fun Sections(
     onUnlink: (String) -> Unit,
     onRename: (Habit) -> Unit,
     onDelete: (Habit) -> Unit,
-    onMove: (id: String, to: Int) -> Unit,
+    onMove: (id: String, to: Int) -> HabitError?,
     onLocked: () -> Unit,
 ) {
     val monthName = monthLabel(state.month, state.currentMonth)
@@ -334,7 +335,11 @@ private fun Sections(
         val to = (order.indexOf(row) + by).coerceIn(0, order.lastIndex)
         if (to == order.indexOf(row)) return
         order = (order - row).toMutableList().apply { add(to, row) }
-        onMove(row.habit.id, to)
+        // If the rules refuse it, the month's order comes back (review E7).
+        if (onMove(row.habit.id, to) != null) {
+            order = state.linked
+            return
+        }
         @Suppress("DEPRECATION")
         view.announceForAccessibility(resources.getString(R.string.moved_to, row.habit.name, to + 1, order.size))
     }
@@ -386,6 +391,7 @@ private fun Sections(
     val reorder = RowReorder(
         enabled = state.canReorder,
         onLocked = onLocked,
+        busy = { drag != null },
         onStart = { habit ->
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             drag = RowDrag(habit.id)
@@ -400,7 +406,10 @@ private fun Sections(
             drag = null
             if (current != null) {
                 val to = order.indexOfFirst { it.habit.id == current.id }
-                if (to >= 0 && to != state.linked.indexOfFirst { it.habit.id == current.id }) onMove(current.id, to)
+                if (to >= 0 && to != state.linked.indexOfFirst { it.habit.id == current.id }) {
+                    // If the rules refuse it, the month's order comes back (review E7).
+                    if (onMove(current.id, to) != null) order = state.linked
+                }
             }
         },
         onCancel = {
@@ -578,6 +587,8 @@ private class Move(val label: Int, val enabled: Boolean, val action: () -> Unit)
 private class RowReorder(
     val enabled: Boolean,
     val onLocked: () -> Unit,
+    /** True while a row is already lifted, by its handle or a long press. */
+    val busy: () -> Boolean,
     val onStart: (Habit) -> Unit,
     val onDrag: (Float) -> Unit,
     val onEnd: () -> Unit,
@@ -586,23 +597,45 @@ private class RowReorder(
 
 /** A long press anywhere on the row lifts it, as the handle does at once (009 R22). */
 private fun RowReorder.asLongPress(habit: Habit) =
-    LiftAndDrag(enabled, onLocked, onStart = { onStart(habit) }, onDrag = { onDrag(it.y) }, onEnd = onEnd, onCancel = onCancel)
+    LiftAndDrag(
+        enabled, onLocked, onStart = { onStart(habit) }, onDrag = { onDrag(it.y) }, onEnd = onEnd, onCancel = onCancel,
+        // A finger held still on the handle is already moving the row: the row's long press leaves it alone (fix of
+        // drag and drop: before, it lifted the row a second time and the handle's drag was cancelled).
+        busy = busy,
+    )
 
-/** Drags [habit] from its handle, at once, without a long press (009 R22). */
+/**
+ * Lifts [habit] as soon as its handle is touched, without a long press or waiting for the finger to move, and moves
+ * it with the finger until it is let go (009 R22). The handle takes every event, so the list doesn't scroll and the
+ * row isn't tapped.
+ */
 private fun Modifier.handleGesture(habit: Habit, reorder: RowReorder): Modifier = composed {
     // The gesture outlives recompositions, so it calls the latest callbacks: the order changes while it lasts.
     val latest by rememberUpdatedState(reorder)
     pointerInput(habit.id, reorder.enabled) {
         if (!reorder.enabled) return@pointerInput
-        detectDragGestures(
-            onDragStart = { latest.onStart(habit) },
-            onDragEnd = { latest.onEnd() },
-            onDragCancel = { latest.onCancel() },
-            onDrag = { change: PointerInputChange, amount: Offset ->
-                change.consume()
-                latest.onDrag(amount.y)
-            },
-        )
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            down.consume()
+            latest.onStart(habit)
+            var lifted = true
+            try {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val moved = change.position.y - change.previousPosition.y
+                    event.changes.forEach { it.consume() }
+                    if (change.changedToUpIgnoreConsumed()) {
+                        lifted = false
+                        latest.onEnd()
+                        return@awaitEachGesture
+                    }
+                    if (moved != 0f) latest.onDrag(moved)
+                }
+            } finally {
+                if (lifted) latest.onCancel()
+            }
+        }
     }
 }
 

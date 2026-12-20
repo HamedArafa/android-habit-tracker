@@ -36,7 +36,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.time.LocalDate
+import java.time.Instant
 import java.time.YearMonth
+import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayWidgetTest {
@@ -126,6 +128,19 @@ class TodayWidgetTest {
         assertEquals(newYear, content.day) // "Today · Fri 1"
         assertEquals(listOf("Water" to false, "Read" to false, "Walk" to false), repository.tiles(newYear))
         assertEquals(listOf("Water" to true, "Read" to false, "Walk" to false), repository.tiles(LocalDate.of(2026, 12, 31)))
+    }
+
+    @Test fun `007 R3 - the widget's alarm is the first moment of the next day, also when a clock change skips midnight`() {
+        val cairo = ZoneId.of("Africa/Cairo")
+        assertEquals(
+            LocalDate.of(2027, 1, 1).atStartOfDay(cairo).toInstant().toEpochMilli(),
+            TodayWidgetModel.nextDayStarts(LocalDate.of(2026, 12, 31), cairo),
+        )
+        // In Santiago the clocks went from 00:00 to 01:00 on 7 September 2025: that day started at 01:00.
+        val santiago = ZoneId.of("America/Santiago")
+        val alarm = Instant.ofEpochMilli(TodayWidgetModel.nextDayStarts(LocalDate.of(2025, 9, 6), santiago))
+        assertEquals(LocalDate.of(2025, 9, 7), alarm.atZone(santiago).toLocalDate())
+        assertEquals(LocalDate.of(2025, 9, 6), alarm.minusMillis(1).atZone(santiago).toLocalDate())
     }
 
     @Test fun `007 AC6 - with nothing to tick the widget says why`() = runTest {

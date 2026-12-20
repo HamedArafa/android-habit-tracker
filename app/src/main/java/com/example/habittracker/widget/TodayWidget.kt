@@ -129,12 +129,15 @@ object TodayWidget {
     }
 
     /**
-     * Wakes the widgets at midnight, also when the app isn't running (007 R3). It doesn't wake the phone: when the
-     * phone is asleep, it comes as soon as the phone wakes, before the widget can be seen.
+     * Wakes the widgets at midnight, also when the app isn't running (007 R3). A plain alarm could wait for hours
+     * while the phone sleeps (Doze), and the widget showed yesterday until the app was opened, so this one may wake
+     * the phone, once a night, for a moment. It needs no permission: Android may still move it by a few minutes.
+     * A restart or an update of the app clears it; the widget sets it again then (TodayWidgetProvider).
      */
     private fun scheduleNewDay(context: Context, today: LocalDate) {
-        val midnight = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, midnight, newDayIntent(context))
+        val midnight = TodayWidgetModel.nextDayStarts(today, ZoneId.systemDefault())
+        context.getSystemService(AlarmManager::class.java)
+            .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, midnight, newDayIntent(context))
     }
 
     fun cancelNewDay(context: Context) = context.getSystemService(AlarmManager::class.java).cancel(newDayIntent(context))

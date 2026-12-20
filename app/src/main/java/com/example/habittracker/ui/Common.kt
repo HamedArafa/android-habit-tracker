@@ -195,6 +195,8 @@ internal class LiftAndDrag(
     val onDrag: (Offset) -> Unit,
     val onEnd: () -> Unit,
     val onCancel: () -> Unit,
+    /** True when something else is already moving: then a long press does nothing and takes no events. */
+    val busy: () -> Boolean = { false },
 )
 
 /**
@@ -211,6 +213,7 @@ internal fun Modifier.liftAndDrag(key: Any, gesture: LiftAndDrag): Modifier = co
             val down = awaitFirstDown(requireUnconsumed = false)
             val pressed = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
             val handled = latest
+            if (handled.busy()) return@awaitEachGesture
             if (!handled.enabled) {
                 handled.onDisabledPress()
                 takeUntilUp()

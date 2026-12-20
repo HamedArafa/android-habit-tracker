@@ -19,7 +19,9 @@ class TodayWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             TodayWidget.ACTION_TICK -> tick(context, intent)
-            TodayWidget.ACTION_NEW_DAY, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_LOCALE_CHANGED ->
+            // After a restart or an update the midnight alarm is gone: redrawing sets it again.
+            TodayWidget.ACTION_NEW_DAY, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_LOCALE_CHANGED,
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
                 refreshLater(context)
             else -> super.onReceive(context, intent)
         }

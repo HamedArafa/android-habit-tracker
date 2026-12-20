@@ -219,5 +219,7 @@ Where the build differs from the spec and the canvas:
   before Android 12 has no emblem.
 - **Opening the app** from the widget starts it afresh on Month, or on the month's habits. A sheet that was open in
   the app is closed.
-- **Midnight:** the widget moves to the new day at once while the app runs. Otherwise a quiet alarm moves it as soon
-  as the phone is awake.
+- **Midnight:** the widget moves to the new day at once while the app runs. Otherwise an alarm moves it within a few
+  minutes of midnight, waking the phone for a moment if it sleeps. A restart or an update of the app sets the alarm
+  again. (Fixed in v1.5: the first alarm didn't wake the phone, and Android could hold it back for hours, so the
+  widget showed the day before until the app was opened.)

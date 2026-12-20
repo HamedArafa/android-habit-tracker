@@ -6,6 +6,7 @@ import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /** One habit of the Today widget (007 R1, R2). */
@@ -71,6 +72,10 @@ object TodayWidgetModel {
      */
     fun tilesPerRow(widthDp: Int): Int =
         ((widthDp - SIDES_DP + GAP_DP) / (TILE_DP + GAP_DP).toFloat()).roundToInt().coerceIn(2, MAX_TILES_PER_ROW)
+
+    /** When the day after [today] starts on the phone's clock, in milliseconds: the widget's alarm (007 R3). */
+    fun nextDayStarts(today: LocalDate, zone: ZoneId): Long =
+        today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
     fun hasShortTitle(widthDp: Int): Boolean = widthDp < SHORT_TITLE_BELOW_DP
 
