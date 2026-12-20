@@ -45,7 +45,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -93,12 +96,37 @@ internal object ChartGeometry {
     /** 0 at the bottom of the plot, the month's length at the top: the ceiling (010 R11). */
     fun y(value: Int, days: Int, height: Float): Float = height - value.toFloat() / days * height
 
-    /** The day under a finger at [x], or null if it is a day still to come, which shows nothing (010 R13). */
-    fun dayAt(x: Float, days: Int, width: Float, rtl: Boolean, lastDay: Int): Int? {
+    /**
+     * The day under a finger at [x], or null if it is a day still to come, which shows nothing (010 R13). [lastDay]
+     * is the last day drawn; today, the day after it in the current month, can be read too (011 R26).
+     */
+    fun dayAt(x: Float, days: Int, width: Float, rtl: Boolean, lastDay: Int, today: Int? = null): Int? {
         val ltr = if (rtl) width - x else x
         val day = ceil(ltr / width * days).toInt().coerceIn(1, days)
-        return day.takeIf { it <= lastDay }
+        return day.takeIf { it <= lastDay || it == today }
     }
+
+    /** The day label in ink: the dot's day, yesterday; none on the 1st or under a past month (011 R25). */
+    fun boldDay(progress: MonthProgress): Int? = progress.lastDay.takeIf { progress.today != null && it > 0 }
+
+    /** The 1st: nothing is finished, so the chart says when the line starts (011 R27). */
+    fun startsTomorrow(progress: MonthProgress): Boolean = progress.today != null && progress.totals.isEmpty()
+
+    /**
+     * The gold dot's "8 / 19" (011 R10) from `insights_dot_out_of`: the text, and where the days ticked are in it, so
+     * they can be drawn in ink and the rest in moss. One template, so a language can put the numbers in its order.
+     */
+    fun outOf(template: String, done: String, possible: String): Pair<String, IntRange> {
+        val at = template.indexOf("%1\$d")
+        val text = template.replace("%1\$d", done).replace("%2\$d", possible)
+        if (at < 0) return text to IntRange.EMPTY
+        val start = template.substring(0, at).replace("%2\$d", possible).length
+        return text to (start until start + done.length)
+    }
+
+    /** The dot's label goes after it, unless the dot is in the plot's last [edge] pixels (011 R10). */
+    fun labelAfter(dotX: Float, width: Float, rtl: Boolean, edge: Float): Boolean =
+        (if (rtl) dotX else width - dotX) >= edge
 
     /** The day labels under the plot: 1, 8, 15, 22 and the last day (010 R12). Today is written apart. */
     fun labelDays(days: Int): List<Int> = listOf(1, 8, 15, 22, days)
@@ -116,34 +144,59 @@ internal fun HabitCardView(
 ) {
     val colors = MaterialTheme.colorScheme
     val percentage = progress.percentage
-    val percentText = percentage?.let { NumberFormat.getPercentInstance().format(it / 100.0) }
     val daysOf = pluralStringResource(R.plurals.insights_days_of, progress.finished, progress.done, progress.finished)
-    val subtitle = when {
-        percentage == null -> stringResource(R.string.insights_percentage_from, progress.percentageFrom.format(shortDayFormat))
-        note != null -> "$note · $daysOf"
-        else -> daysOf
-    }
+    // No "12 of 18 days" under the name: the dot's "12 / 18" says it (011 T1). Only the 1st and 2nd keep a line, which
+    // says why there's a "—"; a habit's page says "Not tracked in December" in its intro (R28).
+    val subtitle = if (percentage == null) {
+        stringResource(R.string.insights_percentage_from, progress.percentageFrom.format(shortDayFormat))
+    } else null
     val sentence = when {
         percentage == null -> stringResource(R.string.insights_card_from_a11y, title, progress.percentageFrom.format(fullDayFormat))
-        progress.today == null -> pluralStringResource(R.plurals.insights_card_past_a11y, percentage, title, listOfNotNull(note, daysOf).joinToString(", "), percentage)
-        else -> pluralStringResource(R.plurals.insights_card_a11y, percentage, title, daysOf, percentage, progress.lastDay)
+        // TalkBack still hears the days, which the screen shows by the dot.
+        else -> pluralStringResource(R.plurals.insights_card_past_a11y, percentage, title, listOfNotNull(note, daysOf).joinToString(", "), percentage)
     }
+    InsightsCard(title, percentage, subtitle, sentence, modifier) { ProgressChart(progress, plotHeight) }
+}
+
+/**
+ * A card of Insights, month or year: paper, 18 dp corners, the head in one row (the name and the percentage on one
+ * baseline, 011 R28), then its chart 12 dp below. [subtitle] only on the 1st and 2nd, under the name.
+ */
+@Composable
+internal fun InsightsCard(
+    title: String,
+    percentage: Int?,
+    subtitle: String?,
+    sentence: String,
+    modifier: Modifier = Modifier,
+    chart: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier
             .fillMaxWidth()
             .background(colors.surfaceContainerLowest, RoundedCornerShape(18.dp))
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = sentence }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, fontSize = 13.sp, color = colors.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = sentence },
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = if (subtitle == null) Alignment.Bottom else Alignment.Top,
+        ) {
+            val name = Modifier.weight(1f).let { if (subtitle == null) it.alignByBaseline() else it }
+            Column(name, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                subtitle?.let { Text(it, fontSize = 13.sp, color = colors.onSurfaceVariant) }
             }
-            // The em dash before the 3rd: nothing to say yet (R17).
-            Text(percentText ?: "—", fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+            // The em dash before the 3rd: nothing to say yet (010 R17).
+            Text(
+                percentage?.let { formatPercent(it) } ?: "—",
+                Modifier.let { if (subtitle == null) it.alignByBaseline() else it },
+                fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
+            )
         }
-        ProgressChart(progress, plotHeight)
+        chart()
     }
 }
 
@@ -157,6 +210,9 @@ private fun ProgressChart(progress: MonthProgress, plotHeight: Dp) {
     val small = TextStyle(fontSize = 11.sp, color = colors.onSurfaceVariant)
     val todayStyle = small.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold)
     val valueStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+    val startsTomorrow = stringResource(R.string.insights_starts_tomorrow)
+    // Raw, to be filled in below: "%1$d / %2$d" (011 R10).
+    val outOfTemplate = stringResource(R.string.insights_dot_out_of)
     val ceiling = pluralStringResource(R.plurals.insights_ceiling, progress.days, progress.days)
     val days = progress.days
     // Digits as the language writes them, like the texts' (AC10).
@@ -173,7 +229,7 @@ private fun ProgressChart(progress: MonthProgress, plotHeight: Dp) {
         }
     }
     fun read(x: Float) {
-        if (width > 0) reading = ChartGeometry.dayAt(x, days, width, rtl, progress.lastDay)
+        if (width > 0) reading = ChartGeometry.dayAt(x, days, width, rtl, progress.lastDay, progress.today?.dayOfMonth)
     }
 
     Box(Modifier.fillMaxWidth().height(plotHeight + LabelsHeight).onSizeChanged { width = it.width.toFloat() }) {
@@ -231,21 +287,39 @@ private fun ProgressChart(progress: MonthProgress, plotHeight: Dp) {
                 if (progress.today != null) {
                     drawCircle(colors.surfaceContainerLowest, radius = 6.dp.toPx(), center = end)
                     drawCircle(chart.chartDot, radius = 4.dp.toPx(), center = end)
+                    // "8 / 19": the days ticked in ink semibold, " / 19" in moss regular (011 R10).
+                    val (text, first) = ChartGeometry.outOf(outOfTemplate, numbers.format(progress.total), numbers.format(progress.lastDay))
+                    val label = buildAnnotatedString {
+                        append(text)
+                        addStyle(SpanStyle(fontWeight = FontWeight.Normal, color = colors.onSurfaceVariant), 0, text.length)
+                        if (!first.isEmpty()) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.onSurface), first.first, first.last + 1)
+                    }
+                    val outOf = measurer.measure(label, valueStyle)
                     val gap = 10.dp.toPx()
-                    // Beside the dot, towards the month still to come, unless there is no room left there.
-                    val after = if (rtl) end.x - gap - value.size.width else end.x + gap
-                    val before = if (rtl) end.x + gap else end.x - gap - value.size.width
-                    val fits = if (rtl) after >= 0 else after + value.size.width <= w
-                    drawValue(value, Offset(if (fits) after else before, end.y - value.size.height / 2f), colors.surfaceContainerLowest)
+                    // Right of the dot, or left of it in the plot's last 40 dp (mirrored in Arabic).
+                    val after = if (rtl) end.x - gap - outOf.size.width else end.x + gap
+                    val before = if (rtl) end.x + gap else end.x - gap - outOf.size.width
+                    val fits = if (rtl) after >= 0 else after + outOf.size.width <= w
+                    val goesAfter = fits && ChartGeometry.labelAfter(end.x, w, rtl, 40.dp.toPx())
+                    val topLeft = Offset(if (goesAfter) after else before, end.y - outOf.size.height / 2f)
+                    // The halo is drawn from a copy without the colours, which would win over the ring's.
+                    drawValue(measurer.measure(AnnotatedString(text), valueStyle), topLeft, colors.surfaceContainerLowest, haloOnly = true)
+                    drawText(outOf, topLeft = topLeft)
                 } else {
                     val left = if (rtl) end.x + 6.dp.toPx() else end.x - 6.dp.toPx() - value.size.width
                     drawValue(value, Offset(left, end.y - value.size.height - 4.dp.toPx()), colors.surfaceContainerLowest)
                 }
             }
 
-            // The day labels, and today's in ink; a label that would touch today's makes way (R12).
+            // The 1st: an empty chart that says when it starts (011 R27).
+            if (ChartGeometry.startsTomorrow(progress)) {
+                val text = measurer.measure(startsTomorrow, small.copy(fontSize = 13.sp))
+                drawText(text, topLeft = Offset((w - text.size.width) / 2f, (h - text.size.height) / 2f))
+            }
+
+            // The day labels, and the dot's day in ink; a label that would touch it makes way (010 R12, 011 R25).
             val labelTop = h + 6.dp.toPx()
-            val today = progress.today?.dayOfMonth
+            val today = ChartGeometry.boldDay(progress)
             val todayText = today?.let { measurer.measure(numbers.format(it), todayStyle) }
             val todayX = today?.let { ChartGeometry.labelX(it, days, w, rtl) }
             for (day in ChartGeometry.labelDays(days)) {
@@ -263,7 +337,7 @@ private fun ProgressChart(progress: MonthProgress, plotHeight: Dp) {
             }
         }
 
-        reading?.let { day -> Readout(progress, day, width, rtl) }
+        reading?.let { day -> if (day == progress.today?.dayOfMonth) TodayReadout(progress, day, width, rtl) else Readout(progress, day, width, rtl) }
 
         // TalkBack moves day by day, up to today (R14). The drawing itself says nothing.
         DaysForTalkBack(progress, Modifier.fillMaxWidth().height(plotHeight))
@@ -271,12 +345,12 @@ private fun ProgressChart(progress: MonthProgress, plotHeight: Dp) {
 }
 
 /** A number on the chart, with a ring of the card's colour so a line under it doesn't cross it. */
-private fun DrawScope.drawValue(text: TextLayoutResult, topLeft: Offset, ring: Color) {
+internal fun DrawScope.drawValue(text: TextLayoutResult, topLeft: Offset, ring: Color, haloOnly: Boolean = false) {
     val r = 2.dp.toPx()
     for ((dx, dy) in listOf(-r to 0f, r to 0f, 0f to -r, 0f to r)) {
         drawText(text, color = ring, topLeft = topLeft + Offset(dx, dy))
     }
-    drawText(text, topLeft = topLeft)
+    if (!haloOnly) drawText(text, topLeft = topLeft)
 }
 
 /** "Dec 12 · 8 days" and "ticked", above the day being read (R13). */
@@ -309,7 +383,32 @@ private fun Readout(progress: MonthProgress, day: Int, width: Float, rtl: Boolea
     }
 }
 
-/** One invisible slot per day up to today, each read as "December 12, 8 days, ticked" (R14). */
+/** "Dec 19 · today" and "Counts tomorrow", so a tick that doesn't move the line yet isn't a surprise (011 R26). */
+@Composable
+private fun TodayReadout(progress: MonthProgress, day: Int, width: Float, rtl: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    var bubble by remember { mutableStateOf(0) }
+    val centre = ChartGeometry.labelX(day, progress.days, width, rtl)
+    val left = (centre - bubble / 2f).coerceIn(0f, (width - bubble).coerceAtLeast(0f))
+    Column(
+        Modifier
+            .offset { IntOffset(left.toInt(), with(density) { 4.dp.roundToPx() }) }
+            .onSizeChanged { bubble = it.width }
+            .widthIn(max = 160.dp)
+            .background(colors.inverseSurface, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .clearAndSetSemantics { },
+    ) {
+        Text(
+            stringResource(R.string.insights_readout_today, progress.month.atDay(day).format(shortDayFormat)),
+            fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = colors.inverseOnSurface,
+        )
+        Text(stringResource(R.string.insights_readout_counts_tomorrow), fontSize = 12.sp, lineHeight = 16.sp, color = colors.inverseOnSurface)
+    }
+}
+
+/** One invisible slot per day up to today, each read as "December 12, 8 days, ticked" (R14); today counts tomorrow. */
 @Composable
 private fun DaysForTalkBack(progress: MonthProgress, modifier: Modifier) {
     val ticked = stringResource(R.string.insights_ticked)
@@ -317,7 +416,10 @@ private fun DaysForTalkBack(progress: MonthProgress, modifier: Modifier) {
     Row(modifier) {
         for (day in 1..progress.days) {
             val slot = Modifier.weight(1f).fillMaxSize()
-            if (day > progress.lastDay) {
+            if (day == progress.today?.dayOfMonth) {
+                val text = stringResource(R.string.insights_day_today_a11y, progress.month.atDay(day).format(fullDayFormat))
+                Box(slot.semantics { contentDescription = text })
+            } else if (day > progress.lastDay) {
                 Box(slot)
             } else {
                 val total = progress.totals[day - 1]

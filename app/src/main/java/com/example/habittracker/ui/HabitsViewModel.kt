@@ -25,7 +25,13 @@ sealed interface HabitsUiState {
         /** The habits that no month tracks, in creation order (006 R7). */
         val archived: List<HabitRow>,
         val saveFailed: Boolean,
-    ) : HabitsUiState
+    ) : HabitsUiState {
+        /** "Tracked in December": the habits this month tracks, in creation order (011 R20). */
+        val now: List<HabitRow> get() = rows.filter { it.status is HabitStatus.Tracking }
+
+        /** "Not in December": tracked in another month but not this one, each with its last month (R20). */
+        val earlier: List<HabitRow> get() = rows.filter { it.status !is HabitStatus.Tracking }
+    }
 }
 
 /** The Habits screen: an overview of every habit. Nothing is changed here (006 R5); see [MonthHabitsViewModel]. */
@@ -51,7 +57,12 @@ class HabitsViewModel(
 
     private fun buildReady(data: TrackerData, saveFailed: Boolean, today: LocalDate): HabitsUiState.Ready {
         val month = YearMonth.from(today)
-        fun row(habit: Habit) = HabitRow(habit, data.statusOf(habit.id, month, today))
+        fun row(habit: Habit): HabitRow {
+            val status = data.statusOf(habit.id, month, today)
+            // The pill's "· Oct" in "Not in December" (011 R20).
+            val last = if (status is HabitStatus.Tracking) null else data.lastTrackedBefore(month, habit.id)
+            return HabitRow(habit, status, last)
+        }
         val (archived, tracked) = data.habits.partition { data.isArchived(it.id) }
         return HabitsUiState.Ready(
             month = month,

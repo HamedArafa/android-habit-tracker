@@ -70,12 +70,12 @@ class InsightsTest {
     private fun Opened.chart() = insights.habitState.value as HabitChartUiState.Ready
     private fun Opened.monthReady() = month.uiState.value as MonthUiState.Ready
 
-    @Test fun `010 AC3 - a card per habit December tracks, in its order, which a move changes`() = runTest {
+    @Test fun `010 AC3 011 R8 - a card per habit December tracks, best first, which a move on Month doesn't change`() = runTest {
         val three = data.copy(links = data.links + (dec to listOf("water", "read", "walk")))
         val opened = open(three)
-        assertEquals(listOf("water", "read", "walk"), opened.cards())
+        assertEquals("Read 44 %, then the two at 0 % by name", listOf("read", "water", "walk"), opened.cards())
         assertEquals(null, opened.month.moveHabit("walk", 0)); runCurrent()
-        assertEquals(listOf("walk", "water", "read"), opened.cards())
+        assertEquals(listOf("read", "water", "walk"), opened.cards())
         assertFalse("not tracked in December, no card", "journal" in opened.cards())
     }
 
@@ -120,10 +120,12 @@ class InsightsTest {
         assertEquals(before.drop(3).map { it + 1 }, after.drop(3))
     }
 
-    @Test fun `010 R22 - ticking today on Month moves both the card and the habit's page at once`() = runTest {
+    @Test fun `010 R22 011 R10 - an older day's tick moves both the card and the habit's page at once, today's waits for midnight`() = runTest {
         val opened = open(data)
         opened.insights.open("read"); runCurrent()
         opened.month.setCompleted(dec19, "read", true); runCurrent()
+        assertEquals(8, opened.card("read").total)
+        opened.month.setCompleted(dec.atDay(18), "read", true); runCurrent()
         assertEquals(9, opened.card("read").total)
         assertEquals(opened.card("read"), opened.chart().card!!.progress)
     }

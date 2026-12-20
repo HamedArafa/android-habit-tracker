@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.habittracker"
         minSdk = 26 // java.time available natively
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.4"
+        versionCode = 4
+        versionName = "1.5"
     }
 
     buildTypes {

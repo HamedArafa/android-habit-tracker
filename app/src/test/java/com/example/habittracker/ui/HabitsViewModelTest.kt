@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.LocalDate
@@ -117,5 +118,26 @@ class HabitsViewModelTest {
         assertEquals(YearMonth.of(2027, 1), vm.ready().month)
         assertEquals(HabitStatus.Tracking(0, 1), vm.status("water"))
         assertEquals(HabitStatus.LastTracked(dec), vm.status("read"))
+    }
+
+    @Test fun `011 AC11 - three sections with their habits in creation order, the earlier ones with their last month`() = runTest {
+        val vm = opened(canvas)
+        val ready = vm.ready()
+        assertEquals("Tracked in December", listOf("water", "read"), ready.now.map { it.habit.id })
+        assertEquals("Not in December", listOf("med"), ready.earlier.map { it.habit.id })
+        assertEquals(oct, ready.earlier.single().lastMonth)
+        assertEquals(listOf("stretch"), ready.archived.map { it.habit.id })
+        assertEquals("no month after a tracked habit", null, ready.now.first().lastMonth)
+        val screen = java.io.File("src/main/java/com/example/habittracker/ui/HabitsScreen.kt").readText()
+        assertTrue("Archived collapsed each time", screen.contains("var showArchived by rememberSaveable { mutableStateOf(false) }"))
+        assertTrue("a section with no habits isn't shown", screen.contains("if (state.earlier.isNotEmpty())"))
+    }
+
+    @Test fun `011 edge - a habit removed from this month moves to Not in December, with its last month`() = runTest {
+        val vm = opened(canvas.copy(links = mapOf(oct to listOf("med"), nov to listOf("read"), dec to listOf("water"))))
+        assertEquals(listOf("water"), vm.ready().now.map { it.habit.id })
+        assertEquals(listOf("read", "med"), vm.ready().earlier.map { it.habit.id })
+        assertEquals(HabitStatus.OffKept(10), vm.ready().earlier.first().status)
+        assertEquals(nov, vm.ready().earlier.first().lastMonth)
     }
 }

@@ -30,4 +30,5 @@ internal fun TrackerData.statusOf(id: String, month: YearMonth, today: LocalDate
     }
 }
 
-data class HabitRow(val habit: Habit, val status: HabitStatus)
+/** [lastMonth]: before the current month, the last that tracked the habit or has its checkmarks (011 R20). */
+data class HabitRow(val habit: Habit, val status: HabitStatus, val lastMonth: YearMonth? = null)

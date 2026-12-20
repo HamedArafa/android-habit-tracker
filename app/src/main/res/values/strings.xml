@@ -50,7 +50,6 @@
 
     <!-- 010: Insights -->
     <string name="tab_insights">Insights</string>
-    <string name="insights_intro">%1$s so far. Each line climbs one step for every day ticked; the top line is every day of the month.</string>
     <plurals name="insights_ceiling">
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>
@@ -69,10 +68,6 @@
     </plurals>
     <string name="insights_ticked">ticked</string>
     <string name="insights_not_ticked">not ticked</string>
-    <plurals name="insights_card_a11y">
-        <item quantity="one">%1$s. %2$s, %3$d percent. A perfect month would be at %4$d today.</item>
-        <item quantity="other">%1$s. %2$s, %3$d percent. A perfect month would be at %4$d today.</item>
-    </plurals>
     <plurals name="insights_card_past_a11y">
         <item quantity="one">%1$s. %2$s, %3$d percent.</item>
         <item quantity="other">%1$s. %2$s, %3$d percent.</item>
@@ -90,17 +85,45 @@
     <string name="habit_never_tracked_hint">Add it to a month, and its chart will grow here day by day.</string>
     <string name="back_to_habits">Back to habits</string>
 
+    <!-- 011: Insights upgrades -->
+    <string name="insights_view_month">This month</string>
+    <string name="insights_view_year">12 months</string>
+    <string name="insights_intro_month">How %1$s is going. Each step up is a day you ticked; the top line is the whole month.</string>
+    <string name="insights_dot_out_of">%1$d / %2$d</string>
+    <string name="insights_year_intro">Your last 12 months. Each point shows how much of that month you ticked.</string>
+    <!-- After T1 and T2 (011 R26, R27, R30) -->
+    <string name="insights_readout_today">%1$s · today</string>
+    <string name="insights_readout_counts_tomorrow">Counts tomorrow</string>
+    <string name="insights_day_today_a11y">%1$s, today, counts tomorrow</string>
+    <string name="insights_starts_tomorrow">Your line starts tomorrow</string>
+    <string name="insights_year_none">Not tracked in the last 12 months</string>
+    <string name="insights_year_none_a11y">%1$s. Not tracked in the last 12 months.</string>
+    <string name="insights_month_readout">%1$s · %2$d of %3$d days</string>
+    <string name="insights_month_now">%1$s so far · %2$d of %3$d days</string>
+    <string name="insights_month_not_tracked">%1$s · not tracked</string>
+    <string name="insights_year_a11y">%1$s. 12 months, %2$d of %3$d days, %4$d percent. %5$s %6$d percent.</string>
+    <!-- When the current month has no percentage (the 1st and 2nd, or not tracked), and when the year has none yet. -->
+    <string name="insights_year_a11y_no_now">%1$s. 12 months, %2$d of %3$d days, %4$d percent.</string>
+    <string name="insights_year_a11y_no_percent">%1$s. 12 months, %2$d of %3$d days.</string>
+    <!-- TalkBack, month by month inside the year's chart (011 R17). -->
+    <string name="insights_month_a11y">%1$s, %2$d of %3$d days, %4$d percent</string>
+    <string name="insights_month_now_a11y">%1$s so far, %2$d of %3$d days</string>
+    <string name="insights_month_not_tracked_a11y">%1$s, not tracked</string>
+    <string name="habits_section_now">Tracked in %1$s (%2$d)</string>
+    <string name="habits_section_earlier">Not in %1$s (%2$d)</string>
+    <string name="habits_pill_last">%1$s · %2$s</string>
+    <!-- TalkBack on a pill: "Read, tracked in December. Button, opens its chart." (011 R19) -->
+    <string name="habits_pill_now_a11y">%1$s, tracked in %2$s</string>
+    <string name="habits_pill_earlier_a11y">%1$s, last tracked in %2$s</string>
+    <string name="habits_pill_not_now_a11y">%1$s, not in %2$s</string>
+    <string name="habits_pill_archived_a11y">%1$s, archived</string>
+
     <!-- Habits screen (006 R5, R7) -->
     <string name="habits_hint">Every habit you have created. Tap one to see its chart; to change them, open a month\'s habits.</string>
     <string name="habits_empty">No habits yet. Create your first one in Month.</string>
     <string name="archived_count">Archived (%1$d)</string>
     <string name="expanded">Expanded</string>
     <string name="collapsed">Collapsed</string>
-    <string name="status_tracked_in">Tracked in %1$s</string>
-    <plurals name="status_kept_in">
-        <item quantity="one">%1$d checkmark kept in %2$s</item>
-        <item quantity="other">%1$d checkmarks kept in %2$s</item>
-    </plurals>
     <string name="status_last_tracked">Last tracked in %1$s</string>
     <string name="status_never">Never tracked</string>
 

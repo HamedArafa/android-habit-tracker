@@ -57,6 +57,13 @@ internal val monthNameFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("M
 internal val fullDayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM d")
 
 /** "Jan 3", on screen (010 R13, R17). */
+/** A percentage in the phone's own format: "44%" in English, Arabic's form when translated (011 R29). */
+internal fun formatPercent(value: Int, locale: java.util.Locale = java.util.Locale.getDefault()): String =
+    java.text.NumberFormat.getPercentInstance(locale).format(value / 100.0)
+
+/** "Oct": a pill's last month on Habits (011 R20). */
+internal val shortMonthNameFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM")
+
 internal val shortDayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
 private val monthYearFormat = DateTimeFormatter.ofPattern("MMMM yyyy")
 

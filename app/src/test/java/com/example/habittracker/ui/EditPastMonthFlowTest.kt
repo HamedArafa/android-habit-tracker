@@ -85,7 +85,7 @@ class EditPastMonthFlowTest {
         // Habits lists it, and it is one tap away in December.
         onScreen(habits.uiState) {
             val state = habits.uiState.value as HabitsUiState.Ready
-            assertEquals(HabitRow(Habit("run", "Run"), HabitStatus.LastTracked(nov)), state.rows.last())
+            assertEquals(HabitRow(Habit("run", "Run"), HabitStatus.LastTracked(nov), lastMonth = nov), state.rows.last())
             assertTrue(state.archived.isEmpty())
         }
         onScreen(month.uiState) { month.nextMonth() }

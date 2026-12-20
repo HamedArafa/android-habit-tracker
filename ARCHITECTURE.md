@@ -45,6 +45,10 @@ No Android imports, all tested on the JVM.
 - `Progress.kt`: `Progress.of(data, id, month, today)` gives a `MonthProgress` (running totals per day, days ticked,
   percentage). `Progress.percentage(done, finished)` is the one percentage that Month, Insights and a habit's chart
   all show; it is null before the 3rd of the month.
+  - `Year.of(data, id, today)` gives a `YearProgress`: the last 12 months as `MonthPoint`s (tracked or not, before the
+    app's first data or not, ticks among finished days), its totals and `lastTracked`, month(habit) of 011 R8.
+  - `Ranking.sorted` is Insights' order (011 R8): last month tracked, then its percentage, then the name through
+    `Ranking.names()`, a `Collator` for the phone's language.
 
 ## data/: saving
 - `HabitJsonCodec.kt`: JSON to `TrackerData` and back. The format is `VERSION = 3`. `decode` is strict (anything
@@ -70,9 +74,9 @@ No Android imports, all tested on the JVM.
 |----------------|-------------------------------------------------------------|------------------------------------------------|
 | Month (home)   | `MonthScreen.kt`, `MonthViewModel.kt`                       | days × habits grid, ticking, other months, the lock for older days, moving columns |
 | <Month> habits | `MonthHabitsScreen.kt`, `MonthHabitsViewModel.kt`           | a month's habits: add, remove, reorder; create, rename, delete with Undo |
-| Insights       | `InsightsScreen.kt`, `InsightsChart.kt`, `InsightsViewModel.kt` | a growth chart per habit for this month    |
-| A habit's chart | `HabitChartScreen` in `InsightsScreen.kt`, `InsightsViewModel.open(id)` | one habit's chart, opened from Habits |
-| Habits         | `HabitsScreen.kt`, `HabitsViewModel.kt`                     | every habit with its status, archived ones apart |
+| Insights       | `InsightsScreen.kt`, `InsightsChart.kt`, `InsightsYearChart.kt`, `InsightsViewModel.kt` | "This month" (a growth chart per habit, best first) or "12 months" (a line through the months); the choice is `InsightsViewModel.choose`, kept in memory |
+| A habit's chart | `HabitChartScreen` in `InsightsScreen.kt`, `InsightsViewModel.open(id)` | one habit's chart, opened from Habits, on the view chosen |
+| Habits         | `HabitsScreen.kt`, `HabitsViewModel.kt`                     | every habit as a pill, in sections: tracked this month, not this month, archived |
 | Settings       | `SettingsScreen.kt`, `theme/ThemeChoice.kt`                 | theme, version                                 |
 
 - `HabitSheets.kt`: the bottom sheets to create a habit, rename one, and track one under a new name.
@@ -113,7 +117,7 @@ the widget's `follow()`. Dependencies are passed in constructors by hand: no Hil
 - **Time is passed in.** Every ViewModel takes a `Clock`. Never call `LocalDate.now()` without one.
 - **Work out, don't store.** Archived, used and a month's habits come from the data. Don't add a flag that could
   disagree with it.
-- **Layout maths is pure** (`habitColumnWidth`, `widthForHabits`, `ChartGeometry`, `themeLabel`), so sizes and chart
+- **Layout maths is pure** (`habitColumnWidth`, `widthForHabits`, `ChartGeometry`, `YearGeometry`, `themeLabel`), so sizes and chart
   positions are tested without a phone.
 - **Code names its requirements** in KDoc, like `(006 R9)`. Keep doing it: it is how a spec leads to its code.
 
