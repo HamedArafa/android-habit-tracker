@@ -138,16 +138,16 @@ class OlderDaysTest {
         assertTrue(october.habits.isEmpty() && !october.isCurrentMonth && !october.hasNoHabits)
     }
 
-    @Test fun `008 R24 - the top bar's mark shows on Month, except before the first habit`() = runTest {
+    @Test fun `009 R7 - Month's top bar ends with the +, except before the first habit, which changes 008 R24`() = runTest {
         val vm = month()
-        assertTrue("December with habits", vm.ready().showsMark)
+        assertTrue("December with habits", vm.ready().showsPlus)
         repeat(2) { vm.previousMonth() }; runCurrent()
-        assertTrue("October, a past month without habits", vm.ready().showsMark)
+        assertTrue("October, a past month without habits", vm.ready().showsPlus)
 
         val first = month(MemoryStore(TrackerData()))
         assertTrue(first.ready().hasNoHabits)
-        assertFalse("before the first habit, the whole logo shows instead", first.ready().showsMark)
+        assertFalse("before the first habit, its own button creates it", first.ready().showsPlus)
         first.previousMonth(); runCurrent()
-        assertTrue("a past month, even before the first habit", first.ready().showsMark)
+        assertTrue("a past month, even before the first habit", first.ready().showsPlus)
     }
 }

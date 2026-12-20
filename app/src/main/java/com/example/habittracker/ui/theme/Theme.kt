@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.example.habittracker.R
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -39,7 +40,7 @@ internal val LightColors = lightColorScheme(
     outlineVariant = Color(0xFFE3DAC7), // line
     inverseSurface = Color(0xFF1F2B25),
     inverseOnSurface = Color(0xFFF1EBDD),
-    inversePrimary = Color(0xFFE4BF6A), // "Undo" and "Unlock" on the dark snackbar
+    inversePrimary = Color(0xFF8CC5A6), // "Undo" and "Unlock" on the dark snackbar: mint, as gold is for done (009 R19)
     error = Color(0xFFA63D2A), // terracotta
     onError = Color(0xFFFFFDF8),
     errorContainer = Color(0xFFF6DED6),
@@ -80,7 +81,7 @@ internal val DarkColors = darkColorScheme(
     scrim = Color(0xFF000000),
 )
 
-/** What the colour scheme has no role for: the grid's gold box, its locked days and its lines (008 R11, R18, R23). */
+/** What the colour scheme has no role for: the grid's gold box, its locked days and its lines (008 R11, R18, 009 R9). */
 @Immutable
 data class GridColors(
     /** A ticked box: a vertical gradient from [goldTop] to [goldBottom] with a 1 dp [goldEdge]. */
@@ -89,12 +90,21 @@ data class GridColors(
     val goldEdge: Color,
     /** The outline of an open box on a locked day. */
     val locked: Color,
-    /** Between two days. */
-    val dayLine: Color,
+    /** Before every Monday, so the month reads in weeks (009 R9). */
+    val weekLine: Color,
     /** Above the bar "Editing older days". */
     val barLine: Color,
     /** The date of a day still to come: quiet, but readable. */
     val futureText: Color,
+    /** The boxes of a column being moved (009 R21). */
+    val lift: Color,
+    /** Insights' chart (010 R8 to R12, R15): the running total's line, the area under it, today's dot, the ceiling
+     *  at the month's length and the hairline at 0. */
+    val chartLine: Color,
+    val chartArea: Color,
+    val chartDot: Color,
+    val chartCeiling: Color,
+    val chartBase: Color,
 )
 
 internal val LightGridColors = GridColors(
@@ -102,9 +112,15 @@ internal val LightGridColors = GridColors(
     goldBottom = Color(0xFFC0913A),
     goldEdge = Color(0xFF8F6822),
     locked = Color(0xFF948B7A),
-    dayLine = Color(0xFFEFE8DA),
+    weekLine = Color(0xFFE8E0CF), // the canvas's, which a dim screen still shows (v1.4 review, V2)
     barLine = Color(0xFFC9DCCF),
-    futureText = Color(0xFF7A7566),
+    futureText = Color(0xFF736E60), // 009: 4.5:1 on parchment, now that the grid has no paper card
+    lift = Color(0xFFE9F1EB),
+    chartLine = Color(0xFF1F4A36),
+    chartArea = Color(0xFFDCE9DF),
+    chartDot = Color(0xFFD6A94E),
+    chartCeiling = Color(0xFFCFC6B3),
+    chartBase = Color(0xFFE3DAC7),
 )
 
 /** In the dark theme the gold is flat (008, Notes for the engineer). */
@@ -113,18 +129,36 @@ internal val DarkGridColors = GridColors(
     goldBottom = Color(0xFFE0B85E),
     goldEdge = Color(0xFFE0B85E),
     locked = Color(0xFF627268),
-    dayLine = Color(0xFF22342B),
+    weekLine = Color(0xFF2A3D33),
     barLine = Color(0xFF2A3D33),
     futureText = Color(0xFF7F8C84),
+    lift = Color(0xFF18302A),
+    chartLine = Color(0xFF8CC5A6),
+    chartArea = Color(0xFF1F3D2F),
+    chartDot = Color(0xFFE0B85E),
+    chartCeiling = Color(0xFF3A5044),
+    chartBase = Color(0xFF2A3D33),
 )
 
 val LocalGridColors = staticCompositionLocalOf { LightGridColors }
 
+/**
+ * Whether the app is dark: the theme chosen in Settings, which can differ from the phone's (009 R16). Drawables in
+ * drawable-night follow the phone, so whatever has a light and a dark version is picked with this instead.
+ */
+val LocalIsDark = staticCompositionLocalOf { false }
+
+/** The whole logo, arch and word, in the colours of the app's theme (008 R2, 009 R12). */
+val logoDrawable: Int @Composable get() = if (LocalIsDark.current) R.drawable.logo_dark else R.drawable.logo_light
+
+/** The arch alone, for the top bars (008 R24, 009 R15). */
+val markDrawable: Int @Composable get() = if (LocalIsDark.current) R.drawable.mark_dark else R.drawable.mark_light
+
+/** [dark] follows the choice in Settings (009 R16), and the phone by default. */
 @Composable
-fun HabitTrackerTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun HabitTrackerTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val scheme: ColorScheme = if (dark) DarkColors else LightColors
-    CompositionLocalProvider(LocalGridColors provides if (dark) DarkGridColors else LightGridColors) {
+    CompositionLocalProvider(LocalGridColors provides if (dark) DarkGridColors else LightGridColors, LocalIsDark provides dark) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
 }

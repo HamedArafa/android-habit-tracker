@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,15 +46,15 @@ import com.example.habittracker.R
 import java.time.YearMonth
 
 @Composable
-fun HabitsScreen(viewModel: HabitsViewModel) {
+fun HabitsScreen(viewModel: HabitsViewModel, onOpen: (String) -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    HabitsScreenContent(state, onRetry = viewModel::retryLoad)
+    HabitsScreenContent(state, onRetry = viewModel::retryLoad, onOpen = onOpen)
 }
 
-/** An overview: every habit, and no buttons (006 R5). */
+/** An overview: every habit, with no buttons (006 R5); each row opens the habit's chart (010 R18). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HabitsScreenContent(state: HabitsUiState, onRetry: () -> Unit) {
+fun HabitsScreenContent(state: HabitsUiState, onRetry: () -> Unit, onOpen: (String) -> Unit = {}) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -67,14 +69,14 @@ fun HabitsScreenContent(state: HabitsUiState, onRetry: () -> Unit) {
             when (state) {
                 HabitsUiState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 HabitsUiState.LoadFailed -> LoadFailedMessage(onRetry)
-                is HabitsUiState.Ready -> Overview(state)
+                is HabitsUiState.Ready -> Overview(state, onOpen)
             }
         }
     }
 }
 
 @Composable
-private fun Overview(state: HabitsUiState.Ready) {
+private fun Overview(state: HabitsUiState.Ready, onOpen: (String) -> Unit) {
     // Not kept when leaving the screen, so Archived is collapsed each time it opens (003 R15).
     var showArchived by rememberSaveable { mutableStateOf(false) }
 
@@ -94,7 +96,7 @@ private fun Overview(state: HabitsUiState.Ready) {
                 )
             }
             itemsIndexed(state.rows, key = { _, row -> row.habit.id }) { index, row ->
-                CardItem(index, state.rows.size, outlined = true) { OverviewRow(row, state.month) }
+                CardItem(index, state.rows.size, outlined = true) { OverviewRow(row, state.month, onOpen) }
             }
             if (state.archived.isNotEmpty()) {
                 item(key = "archived") {
@@ -102,7 +104,7 @@ private fun Overview(state: HabitsUiState.Ready) {
                 }
                 if (showArchived) {
                     itemsIndexed(state.archived, key = { _, row -> row.habit.id }) { index, row ->
-                        CardItem(index, state.archived.size, outlined = true) { OverviewRow(row, state.month) }
+                        CardItem(index, state.archived.size, outlined = true) { OverviewRow(row, state.month, onOpen) }
                     }
                 }
             }
@@ -110,9 +112,26 @@ private fun Overview(state: HabitsUiState.Ready) {
     }
 }
 
+/** The whole row opens the habit's chart, archived ones too, and its chevron says so (010 R18). */
 @Composable
-private fun OverviewRow(row: HabitRow, current: YearMonth) =
-    HabitRowLayout(row.habit.name, row.status.overviewText(current), trailing = {})
+private fun OverviewRow(row: HabitRow, current: YearMonth, onOpen: (String) -> Unit) {
+    Box(
+        Modifier.clickable(
+            role = Role.Button,
+            onClickLabel = stringResource(R.string.habit_chart_open),
+            onClick = { onOpen(row.habit.id) },
+        ),
+    ) {
+        HabitRowLayout(row.habit.name, row.status.overviewText(current)) {
+            Icon(
+                painterResource(R.drawable.ic_chevron),
+                contentDescription = null,
+                Modifier.padding(end = 10.dp).size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
 @Composable
 private fun ArchivedHeader(count: Int, expanded: Boolean, onToggle: () -> Unit) {

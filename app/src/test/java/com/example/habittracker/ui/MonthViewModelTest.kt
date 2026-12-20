@@ -357,10 +357,11 @@ class MonthViewModelTest {
         assertEquals(mapOf("quran" to 100, "ddia" to 3), november(ticked(nov, 1..30, listOf(30))))
     }
 
-    @Test fun `005 AC13 - there is no percentage on the 1st, and one from the 2nd`() = runTest {
+    @Test fun `010 R17 - no percentage on the 1st and the 2nd, and one from the 3rd, which changes 005 AC13`() = runTest {
         assertNull(completionOn(dec.atDay(1), ticked(dec, emptyList())))
         assertNull(completionOn(dec.atDay(1), ticked(dec, listOf(1))))
-        assertEquals(mapOf("quran" to 100, "ddia" to 0), completionOn(dec.atDay(2), ticked(dec, listOf(1))))
+        assertNull(completionOn(dec.atDay(2), ticked(dec, listOf(1))))
+        assertEquals(mapOf("quran" to 50, "ddia" to 0), completionOn(dec.atDay(3), ticked(dec, listOf(1))))
     }
 
     @Test fun `005 AC14 - ticking in an unlocked past month changes that habit's percentage at once`() = runTest {

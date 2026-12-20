@@ -44,8 +44,8 @@ data class DeletedHabit(
  *    ticked.
  *  - No rule removes a checkmark except unticking it, so a habit can be unlinked at any time (006 R8).
  *  - A habit that was never ticked can always be deleted. One that was ticked never can (006 R11).
- *  - Creating, linking and unlinking apply to the current month, and to a past month while it is being
- *    edited. They never change another month (004 R6, R11, 006 R1).
+ *  - Creating, linking, unlinking and reordering apply to the current month, and to a past month while it is
+ *    being edited. They never change another month (004 R6, R11, 006 R1, 009 R20, R24).
  *  - Nothing archives a habit: it is archived while no month tracks it, see [TrackerData.isArchived]
  *    (006 R7).
  *  - Names are trimmed, 1–40 characters and unique ignoring case (003 R3).
@@ -166,6 +166,27 @@ object HabitRules {
         if (data.habit(id) == null) return Outcome.Failed(HabitError.UnknownHabit)
         val linked = data.linkedIds(month)
         return Outcome.Ok(if (id in linked) data.withColumns(month, current, linked - id) else data)
+    }
+
+    /**
+     * Moves a habit of [month] to [to], its new place in the month's order, which is the order of Month's columns,
+     * of its habits page and of the widget (009 R20). Only that month changes; a later month that inherits its
+     * list keeps the old order (004 R11). [month] is the current month, or a past one while it is unlocked (009 R24).
+     */
+    fun moveHabit(
+        data: TrackerData,
+        today: LocalDate,
+        month: YearMonth,
+        id: String,
+        to: Int,
+        editing: YearMonth? = null,
+    ): Outcome {
+        val current = YearMonth.from(today)
+        if (!canChangeHabits(month, current, editing)) return Outcome.Failed(HabitError.NotEditable)
+        val linked = data.linkedIds(month)
+        if (id !in linked) return Outcome.Failed(HabitError.UnknownHabit)
+        val moved = (linked - id).insert(to, id)
+        return Outcome.Ok(if (moved == linked) data else data.withColumns(month, current, moved))
     }
 
     /** Undo of [unlink]: back to [position]. */

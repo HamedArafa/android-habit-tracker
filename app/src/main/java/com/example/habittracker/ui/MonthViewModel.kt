@@ -5,12 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.habittracker.data.HabitRepository
 import com.example.habittracker.data.RepositoryState
 import com.example.habittracker.domain.Habit
+import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
+import com.example.habittracker.domain.Progress
 import com.example.habittracker.domain.TrackerData
 import java.time.Clock
 import java.time.LocalDate
 import java.time.YearMonth
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,20 +55,27 @@ sealed interface MonthUiState {
          *  while older days are unlocked (004 R6, 008 R20). */
         val canManageHabits: Boolean get() = isCurrentMonth || isUnlocked
 
-        /** The mark at the end of the top bar, except before the first habit, where the whole logo shows (008 R24). */
-        val showsMark: Boolean get() = !(isCurrentMonth && hasNoHabits)
+        /** The + at the end of the top bar (009 R7), except before the first habit, which has its own button. */
+        val showsPlus: Boolean get() = !(isCurrentMonth && hasNoHabits)
+
+        /** The columns can be put in another order: in the current month, or a past one while unlocked (009 R24). */
+        val canReorder: Boolean get() = habits.size >= 2 && canManageHabits
 
         /**
          * Per habit, the days it was ticked as a percentage of the month's finished days, so without today
-         * (005 R6). Counted from the 1st for every habit (005 R10). Null on the 1st: no day is finished.
+         * (005 R6). Counted from the 1st for every habit (005 R10). The same percentage as Insights' (010 AC6), so
+         * null on the 1st and the 2nd of the month (010 R17).
          */
         val completion: Map<String, Int>? by lazy {
             val finished = days.filterNot { it.isToday || it.isFuture }
-            if (finished.isEmpty()) return@lazy null
+            if (Progress.percentage(0, finished.size) == null) return@lazy null
             habits.associate { habit ->
-                habit.id to (100.0 * finished.count { habit.id in it.completed } / finished.size).roundToInt()
+                habit.id to Progress.percentage(finished.count { habit.id in it.completed }, finished.size)!!
             }
         }
+
+        /** When the percentage starts, said by TalkBack while it hasn't (010 R17). */
+        val percentageFrom: LocalDate get() = month.atDay(Progress.FIRST_PERCENTAGE_DAY)
     }
 }
 
@@ -126,6 +134,11 @@ class MonthViewModel(
         selectedMonth.value = month.takeIf { it < current }
     }
 
+    /** Back to the current month, for a button elsewhere that opens its habits (010 R16, R21). */
+    fun showCurrentMonth() {
+        selectedMonth.value = null
+    }
+
     fun unlock() {
         _unlocked.value = true
     }
@@ -138,6 +151,16 @@ class MonthViewModel(
     fun setCompleted(date: LocalDate, habitId: String, completed: Boolean) {
         val today = today()
         repository.apply { HabitRules.setCompleted(it, today, date, habitId, completed, unlockedMonth(YearMonth.from(date))) }
+    }
+
+    /**
+     * Moves a column to [to] in the month on screen (009 R20, R21). The rules refuse a past month while it is
+     * locked (009 R24); the screen says so before it gets here.
+     */
+    fun moveHabit(id: String, to: Int): HabitError? {
+        val today = today()
+        val month = viewedMonth(YearMonth.from(today))
+        return repository.apply { HabitRules.moveHabit(it, today, month, id, to, unlockedMonth(month)) }
     }
 
     /** The rules open a month while it is "being edited" (004); unlocked, that is every month (008 R22). */

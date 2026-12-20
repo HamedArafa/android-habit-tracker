@@ -3,6 +3,8 @@ package com.example.habittracker
 import android.app.Application
 import com.example.habittracker.data.FileHabitStore
 import com.example.habittracker.data.HabitRepository
+import com.example.habittracker.ui.theme.PreferencesThemeStore
+import com.example.habittracker.ui.theme.ThemeSetting
 import com.example.habittracker.widget.TodayWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,9 @@ class HabitTrackerApp : Application() {
     val repository: HabitRepository by lazy {
         HabitRepository(store = FileHabitStore(File(filesDir, "habits.json")), scope = scope)
     }
+
+    /** The theme chosen in Settings, for every screen (009 R16). */
+    val theme: ThemeSetting by lazy { ThemeSetting(PreferencesThemeStore(this)) }
 
     override fun onCreate() {
         super.onCreate()

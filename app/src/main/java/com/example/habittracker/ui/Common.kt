@@ -22,6 +22,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.composed
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
@@ -35,10 +47,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.habittracker.R
+import com.example.habittracker.ui.theme.markDrawable
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 internal val monthNameFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM")
+
+/** "January 3", for TalkBack (010 R14, R17). */
+internal val fullDayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM d")
+
+/** "Jan 3", on screen (010 R13, R17). */
+internal val shortDayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
 private val monthYearFormat = DateTimeFormatter.ofPattern("MMMM yyyy")
 
 @Composable
@@ -152,7 +171,7 @@ internal fun HabitRowLayout(name: String, subtitle: String, trailing: @Composabl
 @Composable
 internal fun BrandMark(end: Dp) {
     Image(
-        painterResource(R.drawable.mark),
+        painterResource(markDrawable),
         contentDescription = null,
         Modifier.padding(start = 12.dp, end = end).size(width = 38.dp, height = 24.dp),
     )
@@ -165,3 +184,63 @@ internal fun monthLabel(month: YearMonth, current: YearMonth): String =
 @Composable
 internal fun lastTrackedText(month: YearMonth, current: YearMonth): String =
     stringResource(R.string.status_last_tracked, monthLabel(month, current))
+
+/** What a long press and a drag on something that can be moved do (009 R21, R22). */
+internal class LiftAndDrag(
+    /** False where nothing can move: then a long press only calls [onDisabledPress]. */
+    val enabled: Boolean,
+    val onDisabledPress: () -> Unit,
+    val onStart: () -> Unit,
+    /** How far the finger moved since the last call, in pixels on screen. */
+    val onDrag: (Offset) -> Unit,
+    val onEnd: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
+/**
+ * Holding a finger still lifts at once, without waiting for it to move, and the lifted thing then follows the finger
+ * until it is let go (009 R21, R22). Once lifted, every event is taken before the children and the parents see it,
+ * so letting go is never also a tap, on this or on a button inside it, and a scrolling parent doesn't scroll. Before
+ * that, a tap and a scroll work as usual. Place it after `clickable`, so it sees the events first.
+ */
+internal fun Modifier.liftAndDrag(key: Any, gesture: LiftAndDrag): Modifier = composed {
+    // The gesture outlives recompositions, so it calls the latest callbacks: the order changes while it lasts.
+    val latest by rememberUpdatedState(gesture)
+    pointerInput(key) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val pressed = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+            val handled = latest
+            if (!handled.enabled) {
+                handled.onDisabledPress()
+                takeUntilUp()
+                return@awaitEachGesture
+            }
+            handled.onStart()
+            var lifted = true
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == pressed.id } ?: break
+                    val moved = change.positionChange()
+                    event.changes.forEach { it.consume() }
+                    if (change.changedToUpIgnoreConsumed()) {
+                        lifted = false
+                        latest.onEnd()
+                        return@awaitEachGesture
+                    }
+                    if (moved != Offset.Zero) latest.onDrag(moved)
+                }
+            } finally {
+                if (lifted) latest.onCancel()
+            }
+        }
+    }
+}
+
+private suspend fun AwaitPointerEventScope.takeUntilUp() {
+    do {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        event.changes.forEach { it.consume() }
+    } while (event.changes.any { it.pressed })
+}

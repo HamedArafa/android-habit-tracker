@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The arch at the end of the widget's title, edge to edge, its "not yet" blocks softly tinted (008 R16). From design/logo-bina/mark-dark.svg. -->
+<!-- The arch at the end of the widget's title, edge to edge, its "not yet" blocks softly tinted (008 R16, 009 R12). From design/logo-bina/mark-dark.svg. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="41dp"
     android:height="26dp"
@@ -34,44 +34,26 @@
         </group>
         <path
             android:fillColor="#7DB898"
-            android:pathData="M756.6 872.5L640.4 794.2A422.0 422.0 0 0 0 597.4 888.5L732.8 924.8A282.0 282.0 0 0 1 756.6 872.5Z"
+            android:pathData="M748.7 887.0L616.9 819.8A430 430 0 0 1 765.8 654.4L846.4 778.5A282 282 0 0 0 748.7 887.0Z"
             android:strokeColor="#7DB898"
             android:strokeLineJoin="round"
             android:strokeWidth="36.0" />
         <path
-            android:fillColor="#9CCBB1"
-            android:pathData="M869.1 765.2L806.0 623.4A437.0 437.0 0 0 0 709.6 688.4L817.4 800.1A282.0 282.0 0 0 1 869.1 765.2Z"
-            android:strokeColor="#9CCBB1"
-            android:strokeLineJoin="round"
-            android:strokeWidth="36.0" />
-        <path
             android:fillColor="#E4BF6A"
-            android:pathData="M1045.8 736.7L1091.3 539.7A484.0 484.0 0 0 0 908.7 539.7L954.2 736.7A282.0 282.0 0 0 1 1045.8 736.7Z"
+            android:pathData="M908.2 748.4L837.2 542.2A500 500 0 0 1 1162.8 542.2L1091.8 748.4A282 282 0 0 0 908.2 748.4Z"
             android:strokeColor="#E4BF6A"
             android:strokeLineJoin="round"
             android:strokeWidth="36.0" />
         <path
             android:fillColor="#E4BF6A"
-            android:pathData="M1240.0 867.0L1411.5 775.8A476.0 476.0 0 0 0 1202.4 584.2L1126.5 763.0A282.0 282.0 0 0 1 1240.0 867.0Z"
+            android:pathData="M1149.4 775.9L1253.3 609.6A478 478 0 0 1 1429.6 805.5L1253.5 891.4A282 282 0 0 0 1149.4 775.9Z"
             android:strokeColor="#E4BF6A"
             android:strokeLineJoin="round"
             android:strokeWidth="36.0" />
         <path
             android:fillColor="#50704C"
-            android:pathData="M1245.5 846.1L1389.1 769.6A460.0 460.0 0 0 0 1210.5 606.0L1146.9 755.7A298.0 298.0 0 0 1 1245.5 846.1Z"
+            android:pathData="M1168.8 769.4L1261.1 635.1A461 461 0 0 1 1405.1 795.0L1261.9 872.8A298 298 0 0 0 1168.8 769.4Z"
             android:strokeColor="#50704C"
-            android:strokeLineJoin="round"
-            android:strokeWidth="36.0" />
-        <path
-            android:fillColor="#8CC5A6"
-            android:pathData="M1282.0 1135.0L1484.0 1135.0L1484.0 1015.0A484.0 484.0 0 0 0 1467.8 890.8L1274.4 949.9A282.0 282.0 0 0 1 1282.0 1015.0Z"
-            android:strokeColor="#8CC5A6"
-            android:strokeLineJoin="round"
-            android:strokeWidth="36.0" />
-        <path
-            android:fillColor="#3D7159"
-            android:pathData="M1298.0 1119.0L1468.0 1119.0L1468.0 1015.0A468.0 468.0 0 0 0 1456.3 911.0L1293.0 960.9A298.0 298.0 0 0 1 1298.0 1015.0Z"
-            android:strokeColor="#3D7159"
             android:strokeLineJoin="round"
             android:strokeWidth="36.0" />
     </group>

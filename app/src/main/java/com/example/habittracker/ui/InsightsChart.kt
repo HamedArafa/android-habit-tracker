@@ -1,0 +1,353 @@
+package com.example.habittracker.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.habittracker.R
+import com.example.habittracker.domain.MonthProgress
+import com.example.habittracker.ui.theme.LocalGridColors
+import com.example.habittracker.ui.theme.markDrawable
+import java.text.NumberFormat
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlinx.coroutines.delay
+
+/** The plot's height on Insights, and alone on a habit's page (010 R6, R19). The day labels add [LabelsHeight]. */
+internal val InsightsPlotHeight = 112.dp
+internal val HabitPagePlotHeight = 200.dp
+private val LabelsHeight = 24.dp
+
+/** How long a day's readout stays after the finger is lifted (010 R13). */
+internal const val ReadoutMillis = 2_000L
+
+/**
+ * Where things go on the chart (010 R8, R11, R12, R13). The month's start is at 0 and each day ends at its own
+ * point, so day [day] of [days] is at [day] / [days] of the [width]. Mirrored in right-to-left languages (AC10).
+ */
+internal object ChartGeometry {
+    fun x(day: Int, days: Int, width: Float, rtl: Boolean): Float {
+        val ltr = day.toFloat() / days * width
+        return if (rtl) width - ltr else ltr
+    }
+
+    /** The middle of a day's slot, where its label goes (010 R12). */
+    fun labelX(day: Int, days: Int, width: Float, rtl: Boolean): Float {
+        val ltr = (day - 0.5f) / days * width
+        return if (rtl) width - ltr else ltr
+    }
+
+    /** 0 at the bottom of the plot, the month's length at the top: the ceiling (010 R11). */
+    fun y(value: Int, days: Int, height: Float): Float = height - value.toFloat() / days * height
+
+    /** The day under a finger at [x], or null if it is a day still to come, which shows nothing (010 R13). */
+    fun dayAt(x: Float, days: Int, width: Float, rtl: Boolean, lastDay: Int): Int? {
+        val ltr = if (rtl) width - x else x
+        val day = ceil(ltr / width * days).toInt().coerceIn(1, days)
+        return day.takeIf { it <= lastDay }
+    }
+
+    /** The day labels under the plot: 1, 8, 15, 22 and the last day (010 R12). Today is written apart. */
+    fun labelDays(days: Int): List<Int> = listOf(1, 8, 15, 22, days)
+}
+
+/** One habit over one month: the head with its numbers, and the chart (010 R6 to R14). */
+@Composable
+internal fun HabitCardView(
+    title: String,
+    progress: MonthProgress,
+    plotHeight: Dp,
+    modifier: Modifier = Modifier,
+    /** Before the numbers, on a habit's page when its month isn't the current one (010 R20). */
+    note: String? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val percentage = progress.percentage
+    val percentText = percentage?.let { NumberFormat.getPercentInstance().format(it / 100.0) }
+    val daysOf = pluralStringResource(R.plurals.insights_days_of, progress.finished, progress.done, progress.finished)
+    val subtitle = when {
+        percentage == null -> stringResource(R.string.insights_percentage_from, progress.percentageFrom.format(shortDayFormat))
+        note != null -> "$note · $daysOf"
+        else -> daysOf
+    }
+    val sentence = when {
+        percentage == null -> stringResource(R.string.insights_card_from_a11y, title, progress.percentageFrom.format(fullDayFormat))
+        progress.today == null -> pluralStringResource(R.plurals.insights_card_past_a11y, percentage, title, listOfNotNull(note, daysOf).joinToString(", "), percentage)
+        else -> pluralStringResource(R.plurals.insights_card_a11y, percentage, title, daysOf, percentage, progress.lastDay)
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(colors.surfaceContainerLowest, RoundedCornerShape(18.dp))
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = sentence }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, fontSize = 13.sp, color = colors.onSurfaceVariant)
+            }
+            // The em dash before the 3rd: nothing to say yet (R17).
+            Text(percentText ?: "—", fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+        }
+        ProgressChart(progress, plotHeight)
+    }
+}
+
+/** The running total, day by day, up to the ceiling of the month's length (010 R8 to R13). */
+@Composable
+private fun ProgressChart(progress: MonthProgress, plotHeight: Dp) {
+    val colors = MaterialTheme.colorScheme
+    val chart = LocalGridColors.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val measurer = rememberTextMeasurer()
+    val small = TextStyle(fontSize = 11.sp, color = colors.onSurfaceVariant)
+    val todayStyle = small.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+    val valueStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+    val ceiling = pluralStringResource(R.plurals.insights_ceiling, progress.days, progress.days)
+    val days = progress.days
+    // Digits as the language writes them, like the texts' (AC10).
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+
+    var width by remember { mutableStateOf(0f) }
+    // The day being read, and when it was let go: it hides 2 s later (R13).
+    var reading by remember(progress.month) { mutableStateOf<Int?>(null) }
+    var released by remember { mutableStateOf(0) }
+    LaunchedEffect(released) {
+        if (released > 0) {
+            delay(ReadoutMillis)
+            reading = null
+        }
+    }
+    fun read(x: Float) {
+        if (width > 0) reading = ChartGeometry.dayAt(x, days, width, rtl, progress.lastDay)
+    }
+
+    Box(Modifier.fillMaxWidth().height(plotHeight + LabelsHeight).onSizeChanged { width = it.width.toFloat() }) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(progress) {
+                    detectTapGestures(onPress = { at ->
+                        read(at.x)
+                        tryAwaitRelease()
+                        released++
+                    })
+                }
+                .pointerInput(progress) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { read(it.x) },
+                        onHorizontalDrag = { change, _ -> change.consume(); read(change.position.x) },
+                        onDragEnd = { released++ },
+                        onDragCancel = { released++ },
+                    )
+                },
+        ) {
+            val h = plotHeight.toPx()
+            val w = size.width
+            val line = 1.dp.toPx()
+            fun x(day: Int) = ChartGeometry.x(day, days, w, rtl)
+            fun y(value: Int) = ChartGeometry.y(value, days, h)
+
+            // The ceiling, labelled at its start, and the hairline at 0 (R11, R12). The line starts at 0 in the
+            // opposite corner and can never reach the top of the start, so the label never meets today's number.
+            drawLine(chart.chartCeiling, Offset(0f, line / 2), Offset(w, line / 2), line)
+            drawLine(chart.chartBase, Offset(0f, h - line / 2), Offset(w, h - line / 2), line)
+            val ceilingText = measurer.measure(ceiling, small)
+            drawText(ceilingText, topLeft = Offset(if (rtl) w - ceilingText.size.width else 0f, 4.dp.toPx()))
+
+            // The line from 0 at the month's start, and the area under it (R8). Nothing after today (R10).
+            if (progress.totals.isNotEmpty()) {
+                val points = listOf(Offset(x(0), y(0))) + progress.totals.mapIndexed { i, total -> Offset(x(i + 1), y(total)) }
+                val area = Path().apply {
+                    moveTo(points.first().x, h)
+                    points.forEach { lineTo(it.x, it.y) }
+                    lineTo(points.last().x, h)
+                    close()
+                }
+                drawPath(area, chart.chartArea)
+                val path = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    points.drop(1).forEach { lineTo(it.x, it.y) }
+                }
+                drawPath(path, chart.chartLine, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                // Today: a gold dot with a paper ring, and its value beside it (R9). A past month just ends (R20).
+                val end = points.last()
+                val value = measurer.measure(numbers.format(progress.total), valueStyle)
+                if (progress.today != null) {
+                    drawCircle(colors.surfaceContainerLowest, radius = 6.dp.toPx(), center = end)
+                    drawCircle(chart.chartDot, radius = 4.dp.toPx(), center = end)
+                    val gap = 10.dp.toPx()
+                    // Beside the dot, towards the month still to come, unless there is no room left there.
+                    val after = if (rtl) end.x - gap - value.size.width else end.x + gap
+                    val before = if (rtl) end.x + gap else end.x - gap - value.size.width
+                    val fits = if (rtl) after >= 0 else after + value.size.width <= w
+                    drawValue(value, Offset(if (fits) after else before, end.y - value.size.height / 2f), colors.surfaceContainerLowest)
+                } else {
+                    val left = if (rtl) end.x + 6.dp.toPx() else end.x - 6.dp.toPx() - value.size.width
+                    drawValue(value, Offset(left, end.y - value.size.height - 4.dp.toPx()), colors.surfaceContainerLowest)
+                }
+            }
+
+            // The day labels, and today's in ink; a label that would touch today's makes way (R12).
+            val labelTop = h + 6.dp.toPx()
+            val today = progress.today?.dayOfMonth
+            val todayText = today?.let { measurer.measure(numbers.format(it), todayStyle) }
+            val todayX = today?.let { ChartGeometry.labelX(it, days, w, rtl) }
+            for (day in ChartGeometry.labelDays(days)) {
+                if (day == today) continue
+                val text = measurer.measure(numbers.format(day), small)
+                val cx = ChartGeometry.labelX(day, days, w, rtl)
+                if (todayText != null && todayX != null && abs(cx - todayX) < (text.size.width + todayText.size.width) / 2f + 4.dp.toPx()) continue
+                drawText(text, topLeft = Offset(cx - text.size.width / 2f, labelTop))
+            }
+            if (todayText != null && todayX != null) drawText(todayText, topLeft = Offset(todayX - todayText.size.width / 2f, labelTop))
+
+            // The day being read: a hairline on its point (R13).
+            reading?.let { day ->
+                drawLine(colors.onSurface.copy(alpha = 0.5f), Offset(x(day), 0f), Offset(x(day), h), line)
+            }
+        }
+
+        reading?.let { day -> Readout(progress, day, width, rtl) }
+
+        // TalkBack moves day by day, up to today (R14). The drawing itself says nothing.
+        DaysForTalkBack(progress, Modifier.fillMaxWidth().height(plotHeight))
+    }
+}
+
+/** A number on the chart, with a ring of the card's colour so a line under it doesn't cross it. */
+private fun DrawScope.drawValue(text: TextLayoutResult, topLeft: Offset, ring: Color) {
+    val r = 2.dp.toPx()
+    for ((dx, dy) in listOf(-r to 0f, r to 0f, 0f to -r, 0f to r)) {
+        drawText(text, color = ring, topLeft = topLeft + Offset(dx, dy))
+    }
+    drawText(text, topLeft = topLeft)
+}
+
+/** "Dec 12 · 8 days" and "ticked", above the day being read (R13). */
+@Composable
+private fun Readout(progress: MonthProgress, day: Int, width: Float, rtl: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val date = progress.month.atDay(day)
+    val total = progress.totals[day - 1]
+    var bubble by remember { mutableStateOf(0) }
+    val centre = ChartGeometry.labelX(day, progress.days, width, rtl)
+    val left = (centre - bubble / 2f).coerceIn(0f, (width - bubble).coerceAtLeast(0f))
+    Column(
+        Modifier
+            .offset { IntOffset(left.toInt(), with(density) { 4.dp.roundToPx() }) }
+            .onSizeChanged { bubble = it.width }
+            .widthIn(max = 160.dp)
+            .background(colors.inverseSurface, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .clearAndSetSemantics { },
+    ) {
+        Text(
+            pluralStringResource(R.plurals.insights_readout, total, date.format(shortDayFormat), total),
+            fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = colors.inverseOnSurface,
+        )
+        Text(
+            stringResource(if (day in progress.ticked) R.string.insights_ticked else R.string.insights_not_ticked),
+            fontSize = 12.sp, lineHeight = 16.sp, color = colors.inverseOnSurface,
+        )
+    }
+}
+
+/** One invisible slot per day up to today, each read as "December 12, 8 days, ticked" (R14). */
+@Composable
+private fun DaysForTalkBack(progress: MonthProgress, modifier: Modifier) {
+    val ticked = stringResource(R.string.insights_ticked)
+    val notTicked = stringResource(R.string.insights_not_ticked)
+    Row(modifier) {
+        for (day in 1..progress.days) {
+            val slot = Modifier.weight(1f).fillMaxSize()
+            if (day > progress.lastDay) {
+                Box(slot)
+            } else {
+                val total = progress.totals[day - 1]
+                val text = pluralStringResource(
+                    R.plurals.insights_day_a11y, total,
+                    progress.month.atDay(day).format(fullDayFormat), total, if (day in progress.ticked) ticked else notTicked,
+                )
+                Box(slot.semantics { contentDescription = text })
+            }
+        }
+    }
+}
+
+/** The mark, a line, its explanation and one button: an Insights or a habit's page with nothing to draw (R16, R21). */
+@Composable
+internal fun NothingToDraw(title: String, hint: String, button: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 32.dp).padding(bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(
+            painterResource(markDrawable),
+            contentDescription = null,
+            Modifier.width(63.dp).height(40.dp),
+        )
+        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(hint, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Button(onClick, Modifier.height(48.dp)) {
+            Text(button, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}

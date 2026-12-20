@@ -1,6 +1,5 @@
 package com.example.habittracker.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -9,12 +8,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,7 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -52,27 +51,38 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
@@ -83,35 +93,55 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.habittracker.R
+import com.example.habittracker.ui.theme.logoDrawable
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.ui.theme.LocalGridColors
 import java.text.NumberFormat
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-private val MinDateColumnWidth = 76.dp
-private val DatePadding = 12.dp
-private val LockPadding = 10.dp
-private val LockIconSize = 18.dp
-private val LockGap = 6.dp
-private val MinHabitColumnWidth = 72.dp
-private val PlusColumnWidth = 52.dp
-private val DateFontSize = 14.sp
-private val HeaderFontSize = 13.sp
-private val HeaderLineHeight = 15.sp
-private val DayHeight = 50.dp
+/** From the screen's edge to today's band (009 R10). */
+private val GridEdge = 4.dp
+/** From today's band to the dates and the boxes. */
+private val RowPadding = 8.dp
+private val MinDateColumnWidth = 44.dp
+/** A column never gets narrower than this, so five fit on a 360 dp phone; more scroll sideways (009 R5). */
+internal val MinHabitColumnWidth = 58.dp
+/** With fewer habits, the columns share the width up to this (009 R5). */
+internal val MaxHabitColumnWidth = 96.dp
+private val HeaderHeight = 60.dp
+private val DayHeight = 48.dp
 private val FutureDayHeight = 44.dp
 private val BoxSize = 22.dp
+private val WeekdaySize = 11.sp
+private val DayNumberSize = 16.sp
 private val LogoWidth = 200.dp
 private const val LogoRatio = 1120f / 1180f
 private val monthTitleFormat = DateTimeFormatter.ofPattern("MMMM yyyy")
+private val shortTitleFormat = DateTimeFormatter.ofPattern("MMM yyyy")
+private val weekdayFormat = DateTimeFormatter.ofPattern("EEE")
+private val dayNumberFormat = DateTimeFormatter.ofPattern("d")
 private val dayFormat = DateTimeFormatter.ofPattern("EEE d")
+
+/**
+ * The width of each habit's column, given the width left for them (009 R5): an equal share, at least
+ * [MinHabitColumnWidth] and at most [MaxHabitColumnWidth]. Narrower than the minimum, the columns scroll sideways.
+ */
+internal fun habitColumnWidth(available: Dp, habits: Int): Dp =
+    if (habits <= 0) MaxHabitColumnWidth else (available / habits).coerceIn(MinHabitColumnWidth, MaxHabitColumnWidth)
+
+/** The width left for the habits on a screen [screenWidth] wide, next to a date column [dateColumn] wide. */
+internal fun widthForHabits(screenWidth: Dp, dateColumn: Dp = MinDateColumnWidth): Dp =
+    screenWidth - (GridEdge + RowPadding) * 2 - dateColumn
 
 @Composable
 fun MonthScreen(viewModel: MonthViewModel, monthHabits: MonthHabitsViewModel, onOpenHabits: (focus: String?) -> Unit) {
@@ -128,6 +158,7 @@ fun MonthScreen(viewModel: MonthViewModel, monthHabits: MonthHabitsViewModel, on
         onToggle = viewModel::setCompleted,
         onUnlock = viewModel::unlock,
         onLock = viewModel::lock,
+        onMove = { id, to -> viewModel.moveHabit(id, to) },
         onRetry = viewModel::retryLoad,
     )
     (monthHabitsState as? MonthHabitsUiState.Ready)?.takeIf { showCreate }?.let { ready ->
@@ -145,6 +176,7 @@ fun MonthScreenContent(
     onToggle: (LocalDate, String, Boolean) -> Unit,
     onUnlock: () -> Unit,
     onLock: () -> Unit,
+    onMove: (id: String, to: Int) -> Unit,
     onRetry: () -> Unit,
 ) {
     val ready = state as? MonthUiState.Ready
@@ -152,18 +184,20 @@ fun MonthScreenContent(
     val scope = rememberCoroutineScope()
     val resources = LocalContext.current.resources
 
-    // Once unlocked, "Older days are locked" is no longer true.
+    // Once unlocked, "locked" is no longer true.
     LaunchedEffect(ready?.isUnlocked) { if (ready?.isUnlocked == true) snackbar.currentSnackbarData?.dismiss() }
 
-    /** A locked box, or the + or a name of a locked past month: says why nothing happened, and how (008 R18). */
+    /**
+     * A locked box, or the +, a name or a long press on it in a locked past month: says why nothing happened, and
+     * how. A past month names itself; in the current month only older days are locked (008 R18, 009 R18).
+     */
     fun explainLock() {
+        val month = ready ?: return
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            val result = snackbar.showSnackbar(
-                resources.getString(R.string.older_days_locked),
-                actionLabel = resources.getString(R.string.unlock),
-                duration = SnackbarDuration.Short,
-            )
+            val message = if (month.isCurrentMonth) resources.getString(R.string.older_days_locked)
+            else resources.getString(R.string.month_locked, month.month.format(monthNameFormat))
+            val result = snackbar.showSnackbar(message, actionLabel = resources.getString(R.string.unlock), duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) onUnlock()
         }
     }
@@ -173,6 +207,7 @@ fun MonthScreenContent(
         onLocked = ::explainLock,
         onToggleLock = { if (ready?.isUnlocked == true) onLock() else onUnlock() },
         onOpenHabits = { focus -> if (ready?.canManageHabits == true) onOpenHabits(focus) else explainLock() },
+        onMove = onMove,
     )
 
     Scaffold(
@@ -180,9 +215,10 @@ fun MonthScreenContent(
             MonthHeader(
                 month = ready?.month,
                 canGoForward = ready?.canGoToNextMonth == true,
-                showMark = ready?.showsMark == true,
+                showPlus = ready?.showsPlus == true,
                 onPreviousMonth = onPreviousMonth,
                 onNextMonth = onNextMonth,
+                onPlus = { actions.onOpenHabits(null) },
             )
         },
         bottomBar = { if (ready?.isUnlocked == true) UnlockedBar(onLock) },
@@ -200,8 +236,8 @@ fun MonthScreenContent(
                 is MonthUiState.Ready -> Column(Modifier.fillMaxSize()) {
                     if (state.saveFailed) SaveFailedBanner()
                     when {
-                        state.habits.isNotEmpty() -> MonthCard { HabitGrid(state, actions) }
-                        !state.isCurrentMonth -> MonthCard { EmptyPastMonth(state, actions) }
+                        state.habits.isNotEmpty() -> HabitGrid(state, actions)
+                        !state.isCurrentMonth -> EmptyPastMonth(state, actions)
                         state.hasNoHabits -> FirstHabit(onCreateFirst)
                         else -> EmptyMonth(state) { onOpenHabits(null) }
                     }
@@ -218,18 +254,8 @@ private class GridActions(
     val onToggleLock: () -> Unit,
     /** The + (null) or a habit's name (its id), in a month whose habits may be changed or not. */
     val onOpenHabits: (String?) -> Unit,
+    val onMove: (id: String, to: Int) -> Unit,
 )
-
-/** The month on a paper card that holds every control for it (008 R23). */
-@Composable
-private fun MonthCard(content: @Composable () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-    ) { content() }
-}
 
 /** There are habits, but the current month tracks none: one button to choose them (003 R13). */
 @Composable
@@ -242,15 +268,13 @@ private fun EmptyMonth(state: MonthUiState.Ready, onChooseHabits: () -> Unit) {
     }
 }
 
-/** A past month that tracked nothing: the header to unlock and add, and what to do (008 R18, R20). */
+/** A past month that tracked nothing: the lock, and what to do (008 R18, 009 R7, R8). */
 @Composable
 private fun EmptyPastMonth(state: MonthUiState.Ready, actions: GridActions) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().padding(horizontal = GridEdge)) {
+        Row(Modifier.fillMaxWidth().height(HeaderHeight).padding(horizontal = RowPadding), verticalAlignment = Alignment.CenterVertically) {
             LockButton(state.isUnlocked, actions.onToggleLock)
-            Spacer(Modifier.weight(1f))
-            PlusButton(state.month, actions.onOpenHabits)
         }
         HorizontalDivider(color = colors.outlineVariant)
         Column(
@@ -281,7 +305,7 @@ private fun EmptyPastMonth(state: MonthUiState.Ready, actions: GridActions) {
     }
 }
 
-/** Before the first habit: the whole logo, which shows only here, and the first step (006 R10, 008 R2). */
+/** Before the first habit: the whole logo, and the first step (006 R10, 009 R14). */
 @Composable
 private fun FirstHabit(onCreate: () -> Unit) {
     Column(
@@ -291,7 +315,7 @@ private fun FirstHabit(onCreate: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
-            painterResource(R.drawable.logo),
+            painterResource(logoDrawable),
             contentDescription = stringResource(R.string.app_name), // what its lettering says
             Modifier.width(LogoWidth).aspectRatio(LogoRatio),
         )
@@ -317,41 +341,74 @@ private fun FirstHabit(onCreate: () -> Unit) {
     }
 }
 
-/** The month and its arrows (008 R20), and the mark at the end (008 R24). */
+/**
+ * The month and its arrows, and the + at the end (009 R7), where 008 had the mark (009 R15). When the month's
+ * name doesn't fit beside them, it shortens to "Dec 2026".
+ */
 @Composable
 private fun MonthHeader(
     month: YearMonth?,
     canGoForward: Boolean,
-    showMark: Boolean,
+    showPlus: Boolean,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
+    onPlus: () -> Unit,
 ) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding() // edge-to-edge: keep the header out from under the status bar
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = 4.dp)
                 .heightIn(min = 64.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The month gets the room the mark leaves, and wraps if it must, so a large font never pushes the arrow
-            // off the screen.
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPreviousMonth, enabled = month != null) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.previous_month))
-                }
-                Text(
-                    month?.format(monthTitleFormat).orEmpty(),
-                    Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                IconButton(onClick = onNextMonth, enabled = canGoForward) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.next_month))
+            IconButton(onClick = onPreviousMonth, enabled = month != null) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.previous_month))
+            }
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val roomForTitle = maxWidth - 48.dp // the next month's arrow
+                val full = month?.format(monthTitleFormat).orEmpty()
+                val fits = with(LocalDensity.current) { measurer.measure(full, style, maxLines = 1).size.width.toDp() } <= roomForTitle
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (fits) full else month?.format(shortTitleFormat).orEmpty(),
+                        Modifier.weight(1f, fill = false),
+                        style = style,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(onClick = onNextMonth, enabled = canGoForward) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.next_month))
+                    }
                 }
             }
-            if (showMark) BrandMark(end = 8.dp) // the row keeps 8 dp of its own
+            if (showPlus && month != null) PlusButton(month, onPlus)
+        }
+    }
+}
+
+/** A 40 dp round sage + in a 48 dp tap area: opens the month's habits (009 R7). */
+@Composable
+private fun PlusButton(month: YearMonth, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val label = stringResource(R.string.add_or_remove_habits, month.format(monthNameFormat))
+    Box(
+        Modifier
+            .padding(end = 4.dp)
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(40.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Add, contentDescription = null, Modifier.size(22.dp), tint = colors.primary)
         }
     }
 }
@@ -382,15 +439,20 @@ private fun UnlockedBar(onDone: () -> Unit) {
     }
 }
 
-// ---- Month grid (001 R10–R15, 005 R6, 008 R18, R20, R23) ------------------------------------------------------
+// ---- Month grid (001 R10–R15, 005 R6, 008 R18, 009 R5 to R11, R21) -------------------------------------------
+
+/** A column being moved: which habit, and how far it has been dragged from its place, in pixels towards the end. */
+private class Drag(val id: String) {
+    var offset by mutableFloatStateOf(0f)
+}
 
 /**
- * Fixed date column at the start, the + at the end, and habit columns between them that share one horizontal
- * scroll state, so the header and every row scroll together when there are more habits than fit.
+ * No card and no borders (009 R9): the dates at the start, and habit columns that share one horizontal scroll
+ * state, so the header and every row scroll together when there are more habits than fit. A line under the
+ * header, one before every Monday, and today as a rounded sage band.
  */
 @Composable
 private fun HabitGrid(state: MonthUiState.Ready, actions: GridActions) {
-    val colors = MaterialTheme.colorScheme
     val horizontalScroll = rememberScrollState()
     val listState = rememberLazyListState()
     val todayIndex = state.days.indexOfFirst { it.isToday }
@@ -406,159 +468,272 @@ private fun HabitGrid(state: MonthUiState.Ready, actions: GridActions) {
         }
     }
 
+    // The order on screen: the month's, or while a column is moved, where it would land (009 R21).
+    var order by remember(state.habits) { mutableStateOf(state.habits) }
+    var drag by remember(state.habits) { mutableStateOf<Drag?>(null) }
     val dateColumnWidth = dateColumnWidth(state.days)
     val monthName = state.month.format(monthNameFormat)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    val view = LocalView.current
+    val haptics = LocalHapticFeedback.current
+    val resources = LocalContext.current.resources
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val available = maxWidth - dateColumnWidth - PlusColumnWidth
-        val columnWidth: Dp = maxOf(MinHabitColumnWidth, available / state.habits.size)
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = GridEdge)) {
+        val columnWidth = habitColumnWidth(maxWidth - RowPadding * 2 - dateColumnWidth, order.size)
+        val columnPx = with(density) { columnWidth.toPx() }
+
+        /** Moves [habit] by [by] places now, for TalkBack's actions (009 R23), and says where it is. */
+        fun step(habit: Habit, by: Int) {
+            val to = (order.indexOf(habit) + by).coerceIn(0, order.lastIndex)
+            if (to == order.indexOf(habit)) return
+            order = (order - habit).toMutableList().apply { add(to, habit) }
+            actions.onMove(habit.id, to)
+            @Suppress("DEPRECATION")
+            view.announceForAccessibility(resources.getString(R.string.moved_to, habit.name, to + 1, order.size))
+        }
+
+        /** The others slide aside as soon as the moved column is half way over one. */
+        fun settle(current: Drag) {
+            var at = order.indexOfFirst { it.id == current.id }
+            while (current.offset > columnPx / 2 && at < order.lastIndex) {
+                order = order.toMutableList().apply { add(at + 1, removeAt(at)) }
+                current.offset -= columnPx
+                at++
+            }
+            while (current.offset < -columnPx / 2 && at > 0) {
+                order = order.toMutableList().apply { add(at - 1, removeAt(at)) }
+                current.offset += columnPx
+                at--
+            }
+        }
+
+        // Near the edge the columns scroll, on every frame while the finger stays there, and the moved column stays
+        // under the finger (009 R21).
+        LaunchedEffect(drag) {
+            val current = drag ?: return@LaunchedEffect
+            while (true) {
+                withFrameNanos { }
+                val index = order.indexOfFirst { it.id == current.id }
+                val start = index * columnPx - horizontalScroll.value + current.offset
+                val edge = columnPx / 3
+                val speed = columnPx / 12
+                val wanted = when {
+                    start < edge -> -speed
+                    start + columnPx > horizontalScroll.viewportSize - edge -> speed
+                    else -> 0f
+                }
+                if (wanted != 0f) {
+                    current.offset += horizontalScroll.dispatchRawDelta(wanted)
+                    settle(current)
+                }
+            }
+        }
+
+        val reorder = LiftAndDrag(
+            enabled = state.canReorder,
+            onDisabledPress = { if (state.habits.size >= 2 && !state.canManageHabits) actions.onLocked() },
+            onStart = { },
+            onDrag = { moved ->
+                val current = drag ?: return@LiftAndDrag
+                current.offset += if (rtl) -moved.x else moved.x
+                settle(current)
+            },
+            onEnd = {
+                val current = drag
+                drag = null
+                if (current != null) {
+                    val to = order.indexOfFirst { it.id == current.id }
+                    if (to >= 0 && to != state.habits.indexOfFirst { it.id == current.id }) actions.onMove(current.id, to)
+                }
+            },
+            onCancel = {
+                drag = null
+                order = state.habits
+            },
+        )
+        /** Lifting a column: a short vibration, and it is the one that moves (009 R21). */
+        fun lift(habit: Habit) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            drag = Drag(habit.id)
+        }
 
         Column {
             GridRow(
                 scroll = horizontalScroll,
                 dateColumnWidth = dateColumnWidth,
                 dateCell = { LockButton(state.isUnlocked, actions.onToggleLock) },
-                habits = state.habits,
+                habits = order,
                 columnWidth = columnWidth,
-                modifier = Modifier.heightIn(min = 60.dp),
-                end = {
-                    // Habits that don't fit scroll under the +, which stays, behind a line (008 R20).
-                    if (horizontalScroll.maxValue > 0) VerticalDivider(Modifier.height(36.dp).align(Alignment.CenterStart), color = colors.outlineVariant)
-                    PlusButton(state.month, actions.onOpenHabits)
-                },
-            ) { habit -> HabitHeader(habit, state.completion?.getValue(habit.id), monthName) { actions.onOpenHabits(habit.id) } }
-            HorizontalDivider(color = colors.outlineVariant)
+                drag = drag,
+                rtl = rtl,
+                lifted = { Modifier },
+                modifier = Modifier.height(HeaderHeight),
+            ) { habit ->
+                val index = order.indexOf(habit)
+                HabitHeader(
+                    habit = habit,
+                    percentage = state.completion?.get(habit.id),
+                    percentageFrom = state.percentageFrom,
+                    monthName = monthName,
+                    isLifted = drag?.id == habit.id,
+                    reorder = LiftAndDrag(
+                        reorder.enabled, reorder.onDisabledPress,
+                        onStart = { lift(habit) },
+                        reorder.onDrag, reorder.onEnd, reorder.onCancel,
+                    ),
+                    moves = if (!state.canReorder) emptyList() else listOfNotNull(
+                        (if (rtl) R.string.move_earlier else R.string.move_left).takeIf { index > 0 }?.let { it to { step(habit, -1) } },
+                        (if (rtl) R.string.move_later else R.string.move_right).takeIf { index < order.lastIndex }?.let { it to { step(habit, 1) } },
+                    ),
+                    onClick = { actions.onOpenHabits(habit.id) },
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                items(state.days, key = { it.date.toEpochDay() }) { day ->
+            val colors = MaterialTheme.colorScheme
+            val grid = LocalGridColors.current
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp)) {
+                itemsIndexed(state.days, key = { _, day -> day.date.toEpochDay() }) { index, day ->
+                    // A line before every Monday, but not above the month's first day (009 R9).
+                    val weekLine = index > 0 && day.date.dayOfWeek == DayOfWeek.MONDAY
                     GridRow(
                         scroll = horizontalScroll,
                         dateColumnWidth = dateColumnWidth,
-                        dateCell = {
-                            Text(
-                                day.date.format(dayFormat),
-                                Modifier.padding(start = DatePadding),
-                                fontSize = DateFontSize,
-                                maxLines = 1,
-                                fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal,
-                                color = when {
-                                    day.isFuture -> LocalGridColors.current.futureText
-                                    day.isLocked -> colors.onSurfaceVariant
-                                    else -> colors.onSurface
-                                },
-                            )
-                        },
-                        habits = state.habits,
+                        dateCell = { DateCell(day) },
+                        habits = order,
                         columnWidth = columnWidth,
+                        drag = drag,
+                        rtl = rtl,
+                        lifted = { Modifier.background(grid.lift) },
                         modifier = Modifier
-                            .heightIn(min = if (day.isFuture) FutureDayHeight else DayHeight)
-                            // Sage from edge to edge of the card (008 R23).
-                            .then(if (day.isToday) Modifier.background(colors.primaryContainer) else Modifier),
+                            .height(if (day.isFuture) FutureDayHeight else DayHeight)
+                            .drawBehind {
+                                if (weekLine) drawLine(grid.weekLine, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+                            }
+                            // Today: a soft sage band with rounded ends, the one shape on the screen (009 R10).
+                            .then(if (day.isToday) Modifier.background(colors.primaryContainer, RoundedCornerShape(12.dp)) else Modifier),
                     ) { habit ->
                         GridCell(day, habit, actions)
                     }
-                    HorizontalDivider(color = LocalGridColors.current.dayLine)
                 }
             }
         }
     }
 }
 
-/** The lock before "Day": tapping it unlocks older days, or locks them again (008 R18). */
+/** The weekday over the day's number: the date column needs 44 dp, not 84 (009 R5). */
 @Composable
-private fun LockButton(unlocked: Boolean, onClick: () -> Unit) {
+private fun DateCell(day: DayRow) {
     val colors = MaterialTheme.colorScheme
-    val label = stringResource(if (unlocked) R.string.lock_older_days else R.string.unlock_older_days)
-    Row(
-        Modifier
-            .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
-            .clearAndSetSemantics {
-                contentDescription = label
-                role = Role.Button
-            }
-            .padding(start = LockPadding, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LockGap),
-    ) {
-        Icon(
-            painterResource(if (unlocked) R.drawable.ic_lock_open else R.drawable.ic_lock),
-            contentDescription = null,
-            Modifier.size(LockIconSize),
-            tint = if (unlocked) colors.primary else colors.onSurfaceVariant,
+    val grid = LocalGridColors.current
+    Column(Modifier.clearAndSetSemantics { contentDescription = day.date.format(dayFormat) }) {
+        Text(
+            day.date.format(weekdayFormat),
+            fontSize = WeekdaySize,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            color = if (day.isFuture) grid.futureText else colors.onSurfaceVariant,
         )
         Text(
-            stringResource(R.string.date_header),
-            fontSize = HeaderFontSize,
-            lineHeight = HeaderLineHeight,
-            fontWeight = FontWeight.SemiBold,
+            day.date.format(dayNumberFormat),
+            fontSize = DayNumberSize,
+            lineHeight = 20.sp,
+            fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1,
+            color = when {
+                day.isFuture -> grid.futureText
+                day.isLocked -> colors.onSurfaceVariant
+                else -> colors.onSurface
+            },
         )
     }
 }
 
-/** A round sage + at the end of the header: opens the month's habits (008 R20). */
+/** The lock in the header's first cell, without a word: unlocks older days, or locks them again (009 R8). */
 @Composable
-private fun PlusButton(month: YearMonth, onOpenHabits: (String?) -> Unit) {
+private fun LockButton(unlocked: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val label = stringResource(R.string.add_or_remove_habits, month.format(monthNameFormat))
+    val label = stringResource(if (unlocked) R.string.lock_older_days else R.string.unlock_older_days)
     Box(
         Modifier
-            .width(PlusColumnWidth)
-            .heightIn(min = 48.dp)
-            .clickable { onOpenHabits(null) }
+            .size(width = MinDateColumnWidth, height = 48.dp)
+            .clickable(onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = label
                 role = Role.Button
             },
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.size(36.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Add, contentDescription = null, Modifier.size(20.dp), tint = colors.primary)
+        Box(
+            Modifier.size(32.dp).background(if (unlocked) colors.primaryContainer else colors.background, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(if (unlocked) R.drawable.ic_lock_open else R.drawable.ic_lock),
+                contentDescription = null,
+                Modifier.size(18.dp),
+                tint = if (unlocked) colors.primary else colors.onSurfaceVariant,
+            )
         }
     }
 }
 
 /**
- * A column's habit and its completion: a number that informs, without judging it by colour (005 R9). Tapping
- * the name opens the month's habits at this habit (008 R20).
+ * A column's habit and its completion: a number that informs, without judging it by colour (005 R9). A tap opens
+ * the month's habits at this habit (008 R20); a long press lifts the column to move it (009 R21), and TalkBack
+ * offers [moves] instead (009 R23).
  */
 @Composable
-private fun HabitHeader(habit: Habit, percentage: Int?, monthName: String, onClick: () -> Unit) {
+private fun HabitHeader(
+    habit: Habit,
+    percentage: Int?,
+    percentageFrom: LocalDate,
+    monthName: String,
+    isLifted: Boolean,
+    reorder: LiftAndDrag,
+    moves: List<Pair<Int, () -> Unit>>,
+    onClick: () -> Unit,
+) {
     // Each language writes the percent sign and the digits its own way.
     val text = percentage?.let { NumberFormat.getPercentInstance().format(it / 100.0) }
     val description = stringResource(R.string.habit_header_description, habit.name, monthName)
     val completion = if (text != null) stringResource(R.string.completion_description, habit.name, text)
-    else stringResource(R.string.no_completion_description, habit.name)
+    else stringResource(R.string.completion_from_description, habit.name, percentageFrom.format(fullDayFormat))
+    val actions = moves.map { (label, move) -> CustomAccessibilityAction(stringResource(label)) { move(); true } }
+    val shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
     Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .height(56.dp)
+            .then(if (isLifted) Modifier.shadow(6.dp, shape).background(MaterialTheme.colorScheme.primaryContainer, shape) else Modifier)
             .clickable(onClick = onClick)
+            // A finger held on the name lifts the column, or explains the lock; letting go then opens nothing.
+            .liftAndDrag(habit.id, reorder)
             .clearAndSetSemantics {
                 contentDescription = description
                 stateDescription = completion
                 role = Role.Button
+                customActions = actions
             }
-            .padding(horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom),
+            .padding(horizontal = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             habit.name,
             textAlign = TextAlign.Center,
-            fontSize = HeaderFontSize,
-            lineHeight = HeaderLineHeight,
+            fontSize = 12.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        // So the percentages are on one line, whether a name takes one line or two (005 R9).
         Text(
             text ?: stringResource(R.string.no_percentage),
-            Modifier.padding(bottom = 6.dp),
-            fontSize = 12.sp,
-            lineHeight = HeaderLineHeight,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -566,22 +741,22 @@ private fun HabitHeader(habit: Habit, percentage: Int?, monthName: String, onCli
     }
 }
 
-/** Wide enough for the longest date of the month, and for the lock with "Day", in any language and font size. */
+/** 44 dp, or wider if a weekday or a number needs it, in any language and font size (009 R5). */
 @Composable
 private fun dateColumnWidth(days: List<DayRow>): Dp {
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val density = LocalDensity.current
-    // Bold, because today's date is, and it can be the longest one.
-    val style = LocalTextStyle.current.copy(fontSize = DateFontSize, fontWeight = FontWeight.Bold)
-    val headerStyle = LocalTextStyle.current.copy(fontSize = HeaderFontSize, fontWeight = FontWeight.SemiBold)
-    val header = stringResource(R.string.date_header)
+    val weekday = LocalTextStyle.current.copy(fontSize = WeekdaySize, fontWeight = FontWeight.Medium)
+    val number = LocalTextStyle.current.copy(fontSize = DayNumberSize, fontWeight = FontWeight.Bold)
     val month = days.firstOrNull()?.date
-    return remember(month, measurer, density, style, header) {
-        val longest = days.maxOfOrNull { measurer.measure(it.date.format(dayFormat), style, maxLines = 1).size.width } ?: 0
-        val lock = measurer.measure(header, headerStyle, maxLines = 1).size.width
-        with(density) {
-            maxOf(MinDateColumnWidth, longest.toDp() + DatePadding * 2, LockPadding + LockIconSize + LockGap + lock.toDp() + 8.dp)
-        }
+    return remember(month, measurer, density, weekday, number) {
+        val widest = days.maxOfOrNull { day ->
+            maxOf(
+                measurer.measure(day.date.format(weekdayFormat), weekday, maxLines = 1).size.width,
+                measurer.measure(day.date.format(dayNumberFormat), number, maxLines = 1).size.width,
+            )
+        } ?: 0
+        with(density) { maxOf(MinDateColumnWidth, widest.toDp() + 6.dp) }
     }
 }
 
@@ -592,18 +767,39 @@ private fun GridRow(
     dateCell: @Composable () -> Unit,
     habits: List<Habit>,
     columnWidth: Dp,
+    drag: Drag?,
+    rtl: Boolean,
+    /** How the moved column's part of this row looks: its boxes get a sage tint (009 R21). */
+    lifted: @Composable () -> Modifier,
     modifier: Modifier = Modifier,
-    end: @Composable (BoxScope.() -> Unit)? = null,
     cell: @Composable (Habit) -> Unit,
 ) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(horizontal = RowPadding), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(dateColumnWidth), contentAlignment = Alignment.CenterStart) { dateCell() }
         Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
             habits.forEach { habit ->
-                Box(Modifier.width(columnWidth), contentAlignment = Alignment.Center) { cell(habit) }
+                // Keyed, so a column keeps its gesture while it moves among the others.
+                key(habit.id) {
+                    val moving = drag?.id == habit.id
+                    Box(
+                        Modifier
+                            .width(columnWidth)
+                            .then(
+                                if (moving) {
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .zIndex(1f)
+                                        .graphicsLayer { translationX = drag.offset * if (rtl) -1 else 1 }
+                                        .then(lifted())
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) { cell(habit) }
+                }
             }
         }
-        Box(Modifier.width(PlusColumnWidth), contentAlignment = Alignment.Center) { end?.invoke(this) }
     }
 }
 
@@ -642,7 +838,7 @@ private fun GridCell(day: DayRow, habit: Habit, actions: GridActions) {
             disabled()
         }
     }
-    Box(Modifier.size(width = 48.dp, height = 40.dp).then(target), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(width = 48.dp, height = 44.dp).then(target), contentAlignment = Alignment.Center) {
         Box(Modifier.size(BoxSize).clip(shape).then(look), contentAlignment = Alignment.Center) {
             if (done) Icon(Icons.Default.Check, contentDescription = null, Modifier.size(16.dp), tint = colors.onTertiary)
         }

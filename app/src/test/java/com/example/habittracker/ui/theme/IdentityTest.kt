@@ -6,6 +6,7 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -69,6 +70,16 @@ class IdentityTest {
             mark("locked box on paper", g.locked, c.surfaceContainerLowest),
             mark("outline on parchment", c.outline, c.background),
             mark("+ on sage", c.primary, c.primaryContainer),
+            // 009 R9: the grid is on the screen's parchment, no longer on a paper card.
+            text("a day still to come on parchment", g.futureText, c.background),
+            mark("open box on parchment", c.primary, c.background),
+            mark("gold box's edge on parchment", g.goldEdge, c.background),
+            mark("locked box on parchment", g.locked, c.background),
+            mark("open box on a moved column's tint", c.primary, g.lift),
+            text("a name on a moved column's sage", c.onSurface, c.primaryContainer),
+            // 010: Insights' chart. Its numbers are ink and moss on paper, above; its readout is the snackbar's.
+            mark("the chart's line on paper", g.chartLine, c.surfaceContainerLowest),
+            mark("the chart's line on its area", g.chartLine, g.chartArea),
         )
     }
 
@@ -126,7 +137,7 @@ class IdentityTest {
 
     /** Made from the designer's vectors in design/logo-bina, whose colours are the logo's own. */
     private val fromLogo = setOf(
-        "logo.xml", "logo_colors.xml", "ic_launcher_foreground.xml", "ic_launcher_monochrome.xml", "splash_mark.xml", "widget_emblem.xml", "mark.xml",
+        "logo_light.xml", "logo_dark.xml", "ic_launcher_foreground.xml", "ic_launcher_monochrome.xml", "splash_mark.xml", "widget_emblem.xml", "mark_light.xml", "mark_dark.xml",
     )
 
     @Test fun `008 AC2 - no resource or code uses a colour of the old identity`() {
@@ -140,11 +151,24 @@ class IdentityTest {
 
     @Test fun `008 R2 - the logo's colours are the designer's, from design-logo-bina`() {
         val svgs = File("../design/logo-bina").listFiles { f -> f.extension == "svg" }!!.joinToString { it.readText() }.uppercase()
-        for (dir in listOf("values", "values-night")) {
-            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(res, "$dir/logo_colors.xml"))
-            val nodes = doc.getElementsByTagName("color")
-            for (i in 0 until nodes.length) assertTrue(nodes.item(i).textContent, nodes.item(i).textContent.uppercase() in svgs)
+        for (name in listOf("logo_light", "logo_dark", "mark_light", "mark_dark")) {
+            for (colour in vector("drawable", name).flatMap { it.split("/") }.filter { it.isNotEmpty() }) {
+                assertTrue("$name: $colour", colour in svgs)
+            }
         }
+    }
+
+    @Test fun `009 - the word بناء shows in the theme chosen in Settings, whatever the phone uses`() {
+        // A drawable-night logo follows the phone: with Light chosen on a dark phone, its cream word was on parchment.
+        assertFalse(File(res, "drawable-night").exists())
+        val word = { name: String -> (0xFF000000 or vector("drawable", name).last().substringBefore("/").removePrefix("#").toLong(16)).toInt() }
+        val light = contrast(word("logo_light"), LightColors.background.toArgb())
+        val dark = contrast(word("logo_dark"), DarkColors.background.toArgb())
+        assertTrue("light word on parchment is %.2f:1".format(light), light >= 4.5)
+        assertTrue("dark word on the dark background is %.2f:1".format(dark), dark >= 4.5)
+        val ui = File("src/main/java/com/example/habittracker/ui")
+        val all = ui.walk().filter { it.extension == "kt" }.joinToString { it.readText() }
+        assertFalse("every logo is picked by the app's theme", Regex("R\\.drawable\\.(logo|mark)_").containsMatchIn(all.replace(File(ui, "theme/Theme.kt").readText(), "")))
     }
 
     // ---- the mark in the top bars and the widget (008 R16, R24) ----------------------------------------------
@@ -164,17 +188,18 @@ class IdentityTest {
     }
 
     @Test fun `008 R24 - the top bar's mark is the light arch, and the dark one in the dark theme, 24 dp high`() {
-        assertEquals(svg("mark-light"), vector("drawable", "mark"))
-        assertEquals(svg("mark-dark"), vector("drawable-night", "mark"))
+        assertEquals(svg("mark-light"), vector("drawable", "mark_light"))
+        assertEquals(svg("mark-dark"), vector("drawable", "mark_dark"))
         assertTrue(svg("mark-light") != svg("mark-dark"))
-        assertEquals("38dp" to "24dp", size("drawable", "mark"))
-        assertEquals("38dp" to "24dp", size("drawable-night", "mark"))
+        assertEquals("38dp" to "24dp", size("drawable", "mark_light"))
+        assertEquals("38dp" to "24dp", size("drawable", "mark_dark"))
     }
 
     @Test fun `008 R16 - the widget's mark is the dark arch with its not-yet blocks softly tinted, 26 dp high`() {
-        val soft = mapOf("#3A3A24" to "#50704C", "#21402F" to "#3D7159")
+        // 009 R12: the green pier and its #21402F are gone; the next stone keeps its soft tint.
+        val soft = mapOf("#3A3A24" to "#50704C")
         val expected = svg("mark-dark").map { c -> c.split("/").joinToString("/") { soft[it] ?: it } }
-        assertTrue("the dark arch has the two dark blocks", svg("mark-dark").any { "#3A3A24" in it } && svg("mark-dark").any { "#21402F" in it })
+        assertTrue("the dark arch has its dark next stone", svg("mark-dark").any { "#3A3A24" in it })
         assertEquals(expected, vector("drawable", "widget_emblem"))
         assertEquals("41dp" to "26dp", size("drawable", "widget_emblem"))
     }
@@ -189,6 +214,46 @@ class IdentityTest {
             assertEquals(layout.name, "@drawable/widget_emblem", title.getAttribute("android:drawableEnd"))
             assertEquals(layout.name, "2dp", title.getAttribute("android:paddingEnd"))
         }
+    }
+
+    // ---- 009: the five stones, the snackbar's action, the mark only where it belongs -----------------------
+    @Test fun `009 R12 - the arch has five stones, and every logo is drawn from the designer's vectors`() {
+        // Two cornerstones, one green stone, the keystone, and the next stone in two parts: outline and pale fill.
+        assertEquals(6, svg("mark-light").size)
+        assertEquals(svg("logo-light").take(6).map { it.substringBefore("/") }, svg("mark-light").map { it.substringBefore("/") })
+        assertEquals(svg("icon-foreground-dark"), vector("drawable", "ic_launcher_foreground"))
+        assertEquals("the whole logo: arch and word", 7, vector("drawable", "ic_launcher_foreground").size)
+        assertEquals(svg("icon-foreground-dark"), vector("drawable", "splash_mark"))
+        assertEquals(svg("logo-light"), vector("drawable", "logo_light"))
+        assertEquals(svg("logo-dark"), vector("drawable", "logo_dark"))
+    }
+
+    @Test fun `009 R14 - the themed icon is the arch alone, in one colour`() {
+        val mono = vector("drawable", "ic_launcher_monochrome")
+        assertEquals(svg("mark-dark").size, mono.size)
+        assertEquals(setOf("#FFFFFF/#FFFFFF"), mono.toSet())
+    }
+
+    @Test fun `009 AC10 - no snackbar action is gold, in either theme`() {
+        val golds = setOf(LightGridColors, DarkGridColors).flatMap { listOf(it.goldTop, it.goldBottom, it.goldEdge) } +
+            listOf(LightColors.tertiary, DarkColors.tertiary, Color(0xFFE4BF6A))
+        assertEquals(Color(0xFF8CC5A6), LightColors.inversePrimary)
+        for (scheme in listOf(LightColors, DarkColors)) assertTrue("${scheme.inversePrimary}", scheme.inversePrimary !in golds)
+    }
+
+    @Test fun `009 AC6 - Month's top bar has the + and no mark, Habits and a month's habits end with the mark`() {
+        val ui = File("src/main/java/com/example/habittracker/ui")
+        assertFalse(File(ui, "MonthScreen.kt").readText().contains("BrandMark("))
+        assertTrue(File(ui, "HabitsScreen.kt").readText().contains("BrandMark("))
+        assertTrue(File(ui, "MonthHabitsScreen.kt").readText().contains("BrandMark("))
+    }
+
+    @Test fun `009 AC3 AC9 - the lock has no word, and a locked past month names itself`() {
+        assertFalse(File(res, "values/strings.xml").readText().contains("name=\"date_header\""))
+        assertEquals("%1\$s is locked", string("month_locked"))
+        assertEquals("Older days are locked", string("older_days_locked"))
+        assertEquals("Unlock older days", string("unlock_older_days"))
+        assertEquals("Lock older days", string("lock_older_days"))
     }
 
     // ---- the name and the widget's texts (008 R9, R19) ------------------------------------------------------

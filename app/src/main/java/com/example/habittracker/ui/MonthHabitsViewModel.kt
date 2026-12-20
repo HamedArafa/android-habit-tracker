@@ -58,8 +58,14 @@ sealed interface MonthHabitsUiState {
         /** Habits with a checkmark in any month: these can't be deleted (006 R11). */
         val usedIds: Set<String>,
         val saveFailed: Boolean,
+        /** Older days are unlocked, so a past month's habits can be changed (008 R22). */
+        val isUnlocked: Boolean = false,
     ) : MonthHabitsUiState {
         val isPast: Boolean get() = month < currentMonth
+
+        /** The tracked habits can be put in another order: always in the current month, in a past one while
+         *  unlocked (009 R24), and only with two or more (009 R22). */
+        val canReorder: Boolean get() = linked.size >= 2 && (!isPast || isUnlocked)
 
         fun tracks(id: String): Boolean = linked.any { it.habit.id == id }
     }
@@ -84,12 +90,13 @@ class MonthHabitsViewModel(
         repository.state,
         repository.saveFailed,
         shownMonth,
+        unlocked,
         todayFlow(clock, clockPollMillis),
-    ) { repoState, saveFailed, shown, today ->
+    ) { repoState, saveFailed, shown, unlocked, today ->
         when (repoState) {
             RepositoryState.Loading -> MonthHabitsUiState.Loading
             RepositoryState.LoadFailed -> MonthHabitsUiState.LoadFailed
-            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, monthFor(shown, today), today)
+            is RepositoryState.Loaded -> buildReady(repoState.data, saveFailed, monthFor(shown, today), today, unlocked)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MonthHabitsUiState.Loading)
 
@@ -165,6 +172,13 @@ class MonthHabitsViewModel(
         }
     }
 
+    /** Moves a tracked habit to [to] in the month's order, which Month's columns follow (009 R20, R22). */
+    fun moveHabit(id: String, to: Int): HabitError? {
+        val today = today()
+        val month = monthFor(shownMonth.value, today)
+        return repository.apply { HabitRules.moveHabit(it, today, month, id, to, editing) }
+    }
+
     fun renameHabit(id: String, name: String): HabitError? =
         repository.apply { HabitRules.renameHabit(it, id, name) }
 
@@ -182,7 +196,13 @@ class MonthHabitsViewModel(
 
     fun retryLoad() = repository.reload()
 
-    private fun buildReady(data: TrackerData, saveFailed: Boolean, month: YearMonth, today: LocalDate): MonthHabitsUiState.Ready {
+    private fun buildReady(
+        data: TrackerData,
+        saveFailed: Boolean,
+        month: YearMonth,
+        today: LocalDate,
+        unlocked: Boolean,
+    ): MonthHabitsUiState.Ready {
         val current = YearMonth.from(today)
         val linked = data.habitsFor(month)
         val notTracked = data.habits - linked.toSet()
@@ -197,6 +217,7 @@ class MonthHabitsViewModel(
             },
             usedIds = data.completions.mapTo(HashSet()) { it.habitId },
             saveFailed = saveFailed,
+            isUnlocked = unlocked,
         )
     }
 }
