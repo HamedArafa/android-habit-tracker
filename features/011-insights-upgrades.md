@@ -1,6 +1,6 @@
 # 011 — Insights upgrades: the story of a month and a year
 
-Status: in progress (branch main)
+Status: done (8695956)
 Release: v1.5
 Changes: 010 R5 (the intro line), R6 (the cards' order, now R8's three rules), R7 and R9 (the dot's number gets its "out of"; the
 line and dot end at yesterday, T2; no days under the name, T1),
@@ -291,7 +291,7 @@ adds nothing around a 52 dp pill at 200 %).
 ## Review
 
 Build of 20 December 2026, on `main`, from this spec's **The design** (R5 to R24). The canvas wasn't opened: the
-section said everything the build needed. Not committed yet. Nothing has been seen on a device.
+section said everything the build needed. Committed as 8695956 and released in v1.5. Nothing has been seen on a device.
 
 - **How it is built:** `domain/Progress.kt` gains `Year` (a habit's last 12 months: `MonthPoint` per month, tracked
   or not, before the app's data or not, ticks among finished days) and `Ranking` (R8's three rules, names through a
