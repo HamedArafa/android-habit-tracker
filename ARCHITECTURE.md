@@ -1,0 +1,154 @@
+# Architecture
+
+The map of the code: where things are, how they fit together, and the patterns to follow. Read it once before
+changing or reviewing code, then go straight to the files it names.
+
+Keep it true. When you add, move or rename a main piece (a screen, a rule, the data format, a pattern), update this
+file in the same commit. A wrong map costs more than none.
+
+All code is in `app/src/main/java/com/example/habittracker/`, tests in `app/src/test/java/com/example/habittracker/`.
+
+## How a change flows
+
+```
+ Screen (ui/XScreen.kt)                     draws XUiState, calls ViewModel functions
+   │  tap                                   ▲
+   ▼                                        │ StateFlow<XUiState>
+ ViewModel (ui/XViewModel.kt) ── combine(repository.state, today, …) ── builds XUiState.Ready
+   │  repository.apply { HabitRules.x(it, …) }
+   ▼
+ HabitRepository (data/)  holds TrackerData in a StateFlow ── saves every change ──▶ FileHabitStore
+   ▲                                                                                 filesDir/habits.json
+   └── the Today widget (widget/) reads and changes the same repository
+```
+
+One direction only: screens never change data themselves, and rules never know about screens.
+
+## domain/: the rules, pure Kotlin
+No Android imports, all tested on the JVM.
+
+- `Models.kt`: `Habit(id, name)`, `Completion(date, habitId)` and `TrackerData(habits, links, completions)`, the
+  whole saved state, immutable. Its queries:
+  - `linkedIds(month)` / `habitsFor(month)`: a month's habits, in column order. A month without its own entry
+    inherits the nearest earlier month's; an empty list means "no habits this month" and isn't inherited over.
+  - `isArchived(id)` (no month links it) and `isUsed(id)` (ticked once) are worked out, never stored.
+  - `completedOn(date)`, `checkmarks(id, month, until)`, `history(id, from, to)`, `lastTrackedBefore(month, id)`.
+- `HabitRules.kt`: every change to the data. Each function takes `TrackerData` (and today, the month, and the month
+  being edited while older days are unlocked) and returns `Outcome.Ok(newData)` or `Outcome.Failed(HabitError)`.
+  `Outcome.then` joins two rules into one change.
+  - Ticking: `isEditable` (the last three days, or any day up to today while unlocked), `setCompleted`.
+  - Habits: `createHabit`, `renameHabit`, `nameProblem` (blank, over 40 characters, a name in use),
+    `deleteHabit` / `locate` / `undoDelete` (only habits never ticked).
+  - A month's habits: `link`, `unlink` / `undoUnlink` (checkmarks are kept), `moveHabit`.
+  - Changing a past month first gives the next month its own entry, so the change doesn't leak into it (004 R11).
+  - `linkTickedColumns`: used by the data migration.
+- `Progress.kt`: `Progress.of(data, id, month, today)` gives a `MonthProgress` (running totals per day, days ticked,
+  percentage). `Progress.percentage(done, finished)` is the one percentage that Month, Insights and a habit's chart
+  all show; it is null before the 3rd of the month.
+
+## data/: saving
+- `HabitJsonCodec.kt`: JSON to `TrackerData` and back. The format is `VERSION = 3`. `decode` is strict (anything
+  malformed or newer throws) and migrates versions 1 and 2; the migration depends on the current month.
+- `HabitStore.kt`: the `HabitStore` interface (`load`, `save`) and `FileHabitStore`:
+  - writes go to a temp file, are fsynced, then renamed over the real file, so a crash never leaves half a file;
+  - a file that can't be parsed is moved aside and the app starts empty; a file that can't be read fails the load;
+  - a version 1 file is kept, byte for byte, as `habits.v1.json`; an older format is saved in the new one at once.
+- `HabitRepository.kt`: owns the data as `StateFlow<RepositoryState>` (`Loading`, `Loaded`, `LoadFailed`).
+  - `apply { rule }` is the only way to change data. It is atomic, refused with `NotReady` until the data has loaded,
+    and nothing is ever written after a failed load (until `reload()`).
+  - Saves run in order on the app's scope, the latest state wins, and a failure sets `saveFailed`.
+  - `awaitSaved()` lets the widget wait for its change to be written.
+
+## ui/: screens
+- `MainActivity.kt`: the only activity. It builds the ViewModels with `viewModelFactory` (`MonthHabitsViewModel` gets
+  `MonthViewModel`'s `shownMonth` and `unlocked`), keeps the current `Screen` in `rememberSaveable`, and draws the tab
+  bar and Back. There is no navigation library.
+- `Navigation.kt`: `enum class Screen`. Each screen knows its `tab` (a page keeps its tab selected) and where `back`
+  goes.
+
+| Screen         | Files                                                       | What it does                                   |
+|----------------|-------------------------------------------------------------|------------------------------------------------|
+| Month (home)   | `MonthScreen.kt`, `MonthViewModel.kt`                       | days × habits grid, ticking, other months, the lock for older days, moving columns |
+| <Month> habits | `MonthHabitsScreen.kt`, `MonthHabitsViewModel.kt`           | a month's habits: add, remove, reorder; create, rename, delete with Undo |
+| Insights       | `InsightsScreen.kt`, `InsightsChart.kt`, `InsightsViewModel.kt` | a growth chart per habit for this month    |
+| A habit's chart | `HabitChartScreen` in `InsightsScreen.kt`, `InsightsViewModel.open(id)` | one habit's chart, opened from Habits |
+| Habits         | `HabitsScreen.kt`, `HabitsViewModel.kt`                     | every habit with its status, archived ones apart |
+| Settings       | `SettingsScreen.kt`, `theme/ThemeChoice.kt`                 | theme, version                                 |
+
+- `HabitSheets.kt`: the bottom sheets to create a habit, rename one, and track one under a new name.
+- `HabitStatus.kt`: `statusOf`, a habit's subtitle for a month (tracking, kept checkmarks, last tracked, never).
+- `Common.kt`: date formats, the save and load failure messages, `CardItem`, `ActionSnackbar`, `HabitRowLayout`,
+  `BrandMark`, and `liftAndDrag` (hold and drag to reorder).
+- `TodayFlow.kt`: `todayFlow(clock, pollMillis)` re-reads the clock, so a screen open at midnight moves to the new day.
+- `theme/Theme.kt`: the light and dark colour schemes; `LocalGridColors` for colours Material has no role for (the
+  gold box, locked days, week lines, the chart); `LocalIsDark`; the logo and the mark.
+- `theme/ThemeChoice.kt`: `ThemeChoice`, `ThemeSetting`, and `PreferencesThemeStore`, which keeps the choice in its own
+  preference file and reads it before the first frame.
+- Resources: texts in `res/values/strings.xml`; colours used by XML (widget, launcher icon, splash) in
+  `res/values/colors.xml` and `res/values-night/colors.xml`; sizes in `res/values/dimens.xml`.
+
+## widget/: the Today home-screen widget
+- `TodayWidgetModel.kt`: pure. Works out `TodayWidgetContent` (`Loading`, `Tiles`, `Empty`) from the data.
+- `TodayWidget.kt`: draws the widgets (RemoteViews), `follow()` redraws them when the data or the day changes while
+  the app runs, and sets the alarm for midnight.
+- `TodayWidgetProvider.kt`: taps on tiles, the new day, resizing, and restarts (boot, time, time zone, language,
+  update). `TodayWidgetService.kt`: the tiles' list.
+- Layouts `res/layout/widget_*.xml`, sizes and preview in `res/xml/today_widget_info.xml`.
+
+## App wiring
+`HabitTrackerApp.kt` holds the objects that live as long as the process: `repository` (a `FileHabitStore` on
+`filesDir/habits.json`, on an application scope so a save outlives the screen that started it), `theme`, and starts
+the widget's `follow()`. Dependencies are passed in constructors by hand: no Hilt, no Koin.
+
+## Patterns
+- **A screen is two functions.** `XScreen(viewModel, …)` collects the state; `XScreenContent(state, callbacks)` only
+  draws. Keep logic out of both.
+- **One UI state per screen:** `sealed interface XUiState { Loading; LoadFailed; Ready(…) }`. What the screen needs
+  to decide (`canReorder`, `showsPlus`, `completion`) is a property of `Ready`, so a test can check it.
+- **ViewModels build state with** `combine(repository.state, …, todayFlow(clock, …))` and
+  `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Loading)`.
+- **Changes go** `repository.apply { HabitRules.x(it, …) }`. A ViewModel function returns `HabitError?` (null means
+  done), or an undo token (`Unlinked`, `DeletedHabit`) that the snackbar's Undo hands back.
+- **Rule failures are values** (`Outcome`, `HabitError`), not exceptions.
+- **Time is passed in.** Every ViewModel takes a `Clock`. Never call `LocalDate.now()` without one.
+- **Work out, don't store.** Archived, used and a month's habits come from the data. Don't add a flag that could
+  disagree with it.
+- **Layout maths is pure** (`habitColumnWidth`, `widthForHabits`, `ChartGeometry`, `themeLabel`), so sizes and chart
+  positions are tested without a phone.
+- **Code names its requirements** in KDoc, like `(006 R9)`. Keep doing it: it is how a spec leads to its code.
+
+## Tests
+- JUnit 4 on the JVM, `kotlinx-coroutines-test`, and the real `org.json`. Android calls throw in tests
+  (`isReturnDefaultValues = false`), which is one more reason to keep Android out of logic.
+- Fakes in `ui/TestDoubles.kt`: `MemoryStore` (a `HabitStore` in memory) and `MutableClock` (time moved by hand).
+- A ViewModel test: `Dispatchers.setMain(StandardTestDispatcher())`, `HabitRepository(MemoryStore(data),
+  backgroundScope)`, `uiState.launchIn(backgroundScope)` to keep `WhileSubscribed` alive, `runCurrent()`, then check
+  `Ready`. `MonthViewModelTest` shows it.
+- `FileHabitStoreTest` uses a `TemporaryFolder`. `IdentityTest` reads `src/main/res` and checks the contrast of every
+  text and mark, light and dark; `WidgetLayoutsTest` checks widget layouts use only views widgets allow.
+- One test class per area (`domain/HabitRulesTest`, `ui/MonthViewModelTest`, …); flows across screens, wired as in
+  `MainActivity`, in `ui/*FlowTest.kt`.
+- Names: ``fun `010 AC6 - …`()`` for an acceptance criterion, ``fun `010 R8 - …`()`` for a requirement.
+- Run them with `bash scripts/check.sh` (see `CLAUDE.md`).
+
+## Where to change what
+
+| To…                              | Change                                                                          |
+|----------------------------------|---------------------------------------------------------------------------------|
+| add or change a rule             | `HabitRules` and `HabitRulesTest`; call it from a ViewModel with `repository.apply` |
+| show something new on a screen   | the ViewModel's `Ready` state and its test, then `XScreenContent`               |
+| add a screen                     | `Screen` (its `tab` and `back`), a branch in `MainActivity`'s `App()`, an initializer in its factory |
+| change what is saved             | `Models.kt` and `HabitJsonCodec`: a new `VERSION`, a migration, and a test that reads the old version |
+| change colours                   | `theme/Theme.kt`; `res/values*/colors.xml` for the widget and icon; `IdentityTest` checks contrast |
+| change the widget                | `TodayWidgetModel` (logic, tested), `TodayWidget` (drawing), `res/layout/widget_*.xml` |
+| change a text                    | `res/values/strings.xml`                                                        |
+
+## Things that bite
+- **Months inherit their habits.** Change a past month only through `HabitRules`, which first pins the next month.
+- **Checkmarks are never removed** by unlinking or archiving. Only a habit that was never ticked can be deleted.
+- **Nothing is saved after a failed load.** Every change goes through `repository.apply`.
+- **The repository's scope is the app's**, not a ViewModel's, so a save isn't cancelled when a screen closes.
+- **Midnight:** take today from `todayFlow`, not from a date remembered on screen.
+- **Right to left:** layouts mirror for Arabic names, and Insights' chart is mirrored (tested in `InsightsLookTest`).
+- **Cost:** `TrackerData`'s queries go through every checkmark. Work things out once per state in the ViewModel, not
+  per cell or per recomposition.
