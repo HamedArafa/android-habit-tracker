@@ -17,16 +17,16 @@ When you work on a finding, update its Status here: `Open`, `Fixed (commit)`, `A
 
 | #   | Finding                                                              | About        | Priority       | Status |
 |-----|----------------------------------------------------------------------|--------------|----------------|--------|
-| E1  | Dragging on <Month> habits can't reach rows off the screen           | Build, R22   | Before release | Fixed (not committed; check on a phone) |
-| E2  | Holding a name on Month didn't lift the column                       | Build, R21, R22 | Before release | Fixed (not committed; check on a phone) |
-| E3  | A day still to come was too faint on parchment; the build darkens it | Design, R11  | Designer       | Open |
-| E4  | The week line's colour: the spec and the canvas differ               | Design, R9   | Designer       | Open |
-| E5  | The phone's theme shows for a moment when the app opens              | Build, R16   | Small          | Open |
-| E6  | Settings shows version 1.1                                           | Release      | Before release | Open |
-| E7  | A move the rules refuse leaves the screen in the moved order         | Build, R20   | Small          | Open |
+| E1  | Dragging on <Month> habits can't reach rows off the screen           | Build, R22   | Before release | Fixed (67fb574); check on a phone (v1.4) |
+| E2  | Holding a name on Month didn't lift the column                       | Build, R21, R22 | Before release | Fixed (67fb574); check on a phone (v1.4) |
+| E3  | A day still to come was too faint on parchment; the build darkens it | Design, R11  | Designer       | Fixed (the designer kept #736E60: v1.4 review, V1) |
+| E4  | The week line's colour: the spec and the canvas differ               | Design, R9   | Designer       | Fixed (67fb574: the canvas's colours, v1.4 review, V2) |
+| E5  | The phone's theme shows for a moment when the app opens              | Build, R16   | Small          | Deferred (v1.5); check on a phone (v1.4) |
+| E6  | Settings shows version 1.1                                           | Release      | Before release | Fixed (67fb574: version 1.4) |
+| E7  | A move the rules refuse leaves the screen in the moved order         | Build, R20   | Small          | Deferred (v1.5) |
 | E8  | The launcher icon has the word at every size                         | Platform, R14 | Accepted      | Accepted (Android draws one foreground at every size; the themed icon is the arch alone) |
-| E9  | A stray copy of the 008 spec is staged in `features/reviews/`        | Repository   | Before commit  | Open |
-| E10 | بناء didn't show with Light chosen on a dark phone                   | Build, R16   | Before release | Fixed (not committed; check on a phone) |
+| E9  | A stray copy of the 008 spec is staged in `features/reviews/`        | Repository   | Before commit  | Fixed (unstaged and left out of every commit; the file stays on disk, untracked) |
+| E10 | بناء didn't show with Light chosen on a dark phone                   | Build, R16   | Before release | Fixed (67fb574); check on a phone (v1.4) |
 
 ## What works
 - **The order is the month's list of habits, which already existed** (R20). Month's columns, <Month> habits and the

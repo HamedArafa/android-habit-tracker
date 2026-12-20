@@ -24,9 +24,9 @@ When you work on a finding, update its Status here: `Open`, `Fixed (commit)`, `A
 
 | #  | Finding                                                         | About         | Priority     | Status |
 |----|-----------------------------------------------------------------|---------------|--------------|--------|
-| D1 | Month's percentages count today, against 005 R6                 | Designs/build | Before release | Fixed (the build already followed 005 R6; 009 AC8 tests it) |
-| D2 | The snackbar's Unlock is gold in the light theme                | Designs/spec  | Before release | Fixed (009 R19, branch `feat/009-design-changes`) |
-| D3 | Tapping + in a locked past month says "Older days are locked"   | Designs/spec  | Before release | Fixed (009 R18, branch `feat/009-design-changes`) |
+| D1 | Month's percentages count today, against 005 R6                 | Designs/build | Before release | Fixed (the build already followed 005 R6; 009 AC8 tests it, 67fb574) |
+| D2 | The snackbar's Unlock is gold in the light theme                | Designs/spec  | Before release | Fixed (67fb574) |
+| D3 | Tapping + in a locked past month says "Older days are locked"   | Designs/spec  | Before release | Fixed (67fb574) |
 | D4 | Note 3 says Unlock is emerald; screen 2 draws it gold           | Designs       | Small        | Open |
 | D5 | The mark puts gold on every screen                              | Spec (R24)    | Watch        | Open |
 | D6 | Tapping a habit's name has no visual hint                       | Spec (R20)    | Watch        | Open |

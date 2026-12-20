@@ -1,6 +1,6 @@
 # 010 — Insights: how each habit grew this month
 
-Status: in progress (on `feat/009-design-changes`, after 009; not committed)
+Status: done (67fb574)
 Release: [v1.4](v1.4.md)
 Changes: 009 R16 and 002's tabs (a fourth tab, Insights); 003's reserved row tap on Habits (003 R18, "Out of scope"),
 now used to open a habit's chart. 005 R6 (Month's percentage waits for the 3rd, R17).

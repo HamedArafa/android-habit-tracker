@@ -1,6 +1,6 @@
 # 009 — Design changes after the new identity
 
-Status: in progress (branch `feat/009-design-changes`)
+Status: done (67fb574)
 Release: [v1.4](v1.4.md)
 Changes: 008 R18 (the lock loses its word), R20 (the + moves to the top bar), R23 (Month is no longer a card),
 R24 (no mark in Month's top bar), R11 (no gold in snackbars), the logo and icon of 008 R2, R3, R14 to R16, 002's

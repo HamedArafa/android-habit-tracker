@@ -1,6 +1,6 @@
 # 008 — New identity
 
-Status: in progress (branch `feat/008-new-identity`)
+Status: done (ef773cc), released with [v1.4](v1.4.md)
 Release: v1.3
 Changes: 006 R6, R14 and R15 (the name, the logo and where it shows: now also every screen's top bar, R24), 007 R2, R8 and R11 (the widget's colours),
 the palette of 002 R8 that every screen uses, 004 R5 and R10 (a lock for older days instead of the Edit row, one
