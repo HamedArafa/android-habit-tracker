@@ -33,8 +33,9 @@ You build features that are `accepted`, with tests, and fix what reviews find.
   as the code that finishes it.
 - If you added, moved or renamed a main piece (a screen, a rule, the data format, a pattern), update
   `ARCHITECTURE.md` in the same commit.
-- Ask for a review with the commit hash.
-- Fix findings, and record each in the review's Status column: `Fixed (commit)`,
+- Give the TL the commit hash, for any review they ask for. The principal reviews only if the TL asks, so don't wait
+  for that review: with the tests and lint passing, the spec's status can be `done` without it.
+- When there is a review, fix its findings, and record each in the review's Status column: `Fixed (commit)`,
   `Accepted (why)` or `Deferred (to where)`.
 
 ## You don't

@@ -16,6 +16,9 @@ The user is the TL. Each Claude session plays one role, set when the session sta
 Stay in your role. If you're asked for another role's work, check with the TL first: it may be a slip. The TL passes
 messages between sessions, so put anything another role needs in a file (spec, review, release file), not only in chat.
 
+The principal engineer reviews only when the TL asks: a feature can be built, released and marked `done` without that
+review. Don't plan one in a spec or release file, or hold work waiting for one, unless the TL says so.
+
 ## Where things are
 - `features/README.md`: how specs work (statuses, rules, template). Read it before writing or changing a spec.
 - `features/NNN-short-name.md`: one spec per feature. Sections: Problem, Requirements (PM), The design, Acceptance

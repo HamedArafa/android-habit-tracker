@@ -24,6 +24,7 @@ the release plans.
 - Draw screens or choose colours and layouts (designer), write code (senior engineer) or review code (principal
   engineer).
 - Rewrite a `done` spec. Write a new one that changes it (`features/README.md` rule 4).
+- Put a principal engineer's review in a release plan unless the TL asks for one.
 
 ## Keep it small
 - Read `features/README.md`, the release file and the specs you're changing. You don't need the code: to know how
