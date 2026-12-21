@@ -90,8 +90,6 @@ data class GridColors(
     val goldEdge: Color,
     /** The outline of an open box on a locked day. */
     val locked: Color,
-    /** Before every Monday, so the month reads in weeks (009 R9). */
-    val weekLine: Color,
     /** Above the bar "Editing older days". */
     val barLine: Color,
     /** The date of a day still to come: quiet, but readable. */
@@ -114,7 +112,6 @@ internal val LightGridColors = GridColors(
     goldBottom = Color(0xFFC0913A),
     goldEdge = Color(0xFF8F6822),
     locked = Color(0xFF948B7A),
-    weekLine = Color(0xFFE8E0CF), // the canvas's, which a dim screen still shows (v1.4 review, V2)
     barLine = Color(0xFFC9DCCF),
     futureText = Color(0xFF736E60), // 009: 4.5:1 on parchment, now that the grid has no paper card
     lift = Color(0xFFE9F1EB),
@@ -132,7 +129,6 @@ internal val DarkGridColors = GridColors(
     goldBottom = Color(0xFFE0B85E),
     goldEdge = Color(0xFFE0B85E),
     locked = Color(0xFF627268),
-    weekLine = Color(0xFF2A3D33),
     barLine = Color(0xFF2A3D33),
     futureText = Color(0xFF7F8C84),
     lift = Color(0xFF18302A),

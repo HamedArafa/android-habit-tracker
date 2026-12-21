@@ -103,7 +103,6 @@ import com.example.habittracker.ui.theme.logoDrawable
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.ui.theme.LocalGridColors
 import java.text.NumberFormat
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -457,7 +456,7 @@ private class Drag(val id: String) {
 /**
  * No card and no borders (009 R9): the dates at the start, and habit columns that share one horizontal scroll
  * state, so the header and every row scroll together when there are more habits than fit. A line under the
- * header, one before every Monday, and today as a rounded sage band.
+ * header, no lines between the days (013 R9), and today as a rounded sage band.
  */
 @Composable
 private fun HabitGrid(state: MonthUiState.Ready, actions: GridActions) {
@@ -615,9 +614,7 @@ private fun HabitGrid(state: MonthUiState.Ready, actions: GridActions) {
             val colors = MaterialTheme.colorScheme
             val grid = LocalGridColors.current
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp)) {
-                itemsIndexed(state.days, key = { _, day -> day.date.toEpochDay() }) { index, day ->
-                    // A line before every Monday, but not above the month's first day (009 R9).
-                    val weekLine = index > 0 && day.date.dayOfWeek == DayOfWeek.MONDAY
+                itemsIndexed(state.days, key = { _, day -> day.date.toEpochDay() }) { _, day ->
                     GridRow(
                         scroll = horizontalScroll,
                         dateColumnWidth = dateColumnWidth,
@@ -629,9 +626,6 @@ private fun HabitGrid(state: MonthUiState.Ready, actions: GridActions) {
                         lifted = { Modifier.background(grid.lift) },
                         modifier = Modifier
                             .height(if (day.isFuture) FutureDayHeight else DayHeight)
-                            .drawBehind {
-                                if (weekLine) drawLine(grid.weekLine, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
-                            }
                             // Today: a soft sage band with rounded ends, the one shape on the screen (009 R10).
                             .then(if (day.isToday) Modifier.background(colors.primaryContainer, RoundedCornerShape(12.dp)) else Modifier),
                     ) { habit ->

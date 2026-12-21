@@ -56,11 +56,6 @@ class InsightsLookTest {
         assertTrue(chart.contains("drawText(ceilingText, topLeft = Offset(if (rtl) w - ceilingText.size.width else 0f,"))
     }
 
-    @Test fun `009 R9 - the line between weeks is the canvas's, light and dark (v1,4 review, V2)`() {
-        assertEquals(Color(0xFFE8E0CF), LightGridColors.weekLine)
-        assertEquals(Color(0xFF2A3D33), DarkGridColors.weekLine)
-    }
-
     @Test fun `009 R16 - Settings says Version 1,5, the v1,5 release`() {
         val gradle = File("build.gradle.kts").readText()
         assertTrue(gradle.contains("versionName = \"1.5\""))
@@ -156,11 +151,11 @@ class InsightsLookTest {
         assertEquals("J F M A M J J A S O N D", letters)
     }
 
-    @Test fun `011 R14 - the current month's value goes below its dot when the month before was higher`() {
-        assertTrue(YearGeometry.valueBelow(listOf(60, 44)))
-        assertFalse(YearGeometry.valueBelow(listOf(30, 44)))
-        assertFalse(YearGeometry.valueBelow(listOf(null, 44)))
-        assertFalse(YearGeometry.valueBelow(listOf(60, null)))
+    @Test fun `013 R15 - no value beside the current month's gold dot on 12 months`() {
+        val chart = File("src/main/java/com/example/habittracker/ui/InsightsYearChart.kt").readText()
+        val yearChart = chart.substringAfter("private fun YearChart").substringBefore("private fun YearReadout")
+        assertFalse(yearChart.contains("drawValue("))
+        assertFalse(yearChart.contains("values[last]?.let"))
     }
 
     @Test fun `011 R10 - the dot's label is right of it, or left of it in the plot's last 40 dp`() {
@@ -200,8 +195,12 @@ class InsightsLookTest {
         assertEquals("%1\$s. Not tracked in the last 12 months.", s["insights_year_none_a11y"])
         assertFalse("the readout shows no days", "insights_month_readout" in s)
         assertEquals("%1\$s so far", s["insights_month_now"])
-        assertEquals("%1\$s · not tracked", s["insights_month_not_tracked"])
-        assertEquals("%1\$s. 12 months, %2\$d of %3\$d days, %4\$d percent. %5\$s %6\$d percent.", s["insights_year_a11y"])
+        assertEquals("%1\$s not tracked", s["insights_month_not_tracked"]) // 013 R6: one line, "Jul not tracked"
+        // 013 R4: the card's sentence names its month, and the 12 months' total isn't read.
+        assertFalse("insights_year_a11y" in s)
+        assertEquals("%1\$s. %2\$s so far, %3\$d of %4\$d days, %5\$d percent.", s["insights_year_a11y_now"])
+        assertEquals("%1\$s. %2\$s, %3\$d of %4\$d days, %5\$d percent.", s["insights_year_a11y_month"])
+        assertEquals("%1\$s. %2\$s so far. Percentage from %3\$s.", s["insights_year_a11y_from"])
         assertEquals("Tracked in %1\$s (%2\$d)", s["habits_section_now"])
         assertEquals("Not in %1\$s (%2\$d)", s["habits_section_earlier"])
         assertEquals("%1\$s · %2\$s", s["habits_pill_last"])
@@ -225,7 +224,9 @@ class InsightsLookTest {
         assertTrue(subtitle.contains("R.string.insights_percentage_from"))
         assertFalse("daysOf" in subtitle)
         val year = File("src/main/java/com/example/habittracker/ui/InsightsYearChart.kt").readText()
-        assertTrue(year.contains("InsightsCard(title, percentage, subtitle = null"))
+        // Under the name only the goal, or "Percentage from Dec 3" on the 1st and 2nd (013 R3): never days.
+        assertTrue(year.contains("title, percentage, subtitle = startsLater,"))
+        assertTrue(year.contains("R.string.insights_percentage_from, fromDay(it.month)"))
         assertFalse(File(res, "values/strings.xml").readText().contains("insights_year_sub"))
     }
 

@@ -57,7 +57,8 @@ No Android imports, all tested on the JVM.
   percentage). `Progress.percentage(done, finished)` is the one percentage that Month, Insights and a habit's chart
   all show; it is null before the 3rd of the month.
   - `Year.of(data, id, today)` gives a `YearProgress`: the last 12 months as `MonthPoint`s (tracked or not, before the
-    app's first data or not, ticks among finished days), its totals and `lastTracked`, month(habit) of 011 R8.
+    app's first data or not, ticks among finished days) and `lastTracked`, month(habit) of 011 R8, which is also its
+    `figure`: the month whose percentage the card shows beside the name (013 R1). There is no 12 months' total.
   - `YearProgress.lines` is one `GoalLine` per goal over the 12 months, numbered by first appearance (the months with
     no goal are a line too); `goalNow` and `goalSince` are the head's "1 h since Nov" (012 R17, R40).
   - `Ranking.sorted` is Insights' order (011 R8): last month tracked, then its percentage, then the name through
@@ -106,7 +107,7 @@ No Android imports, all tested on the JVM.
   `BrandMark`, and `liftAndDrag` (hold and drag to reorder).
 - `TodayFlow.kt`: `todayFlow(clock, pollMillis)` re-reads the clock, so a screen open at midnight moves to the new day.
 - `theme/Theme.kt`: the light and dark colour schemes; `LocalGridColors` for colours Material has no role for (the
-  gold box, locked days, week lines, the chart, `goalLines` for the year chart's goals); `LocalIsDark`; the logo and the mark.
+  gold box, locked days, the chart, `goalLines` for the year chart's goals); `LocalIsDark`; the logo and the mark.
 - `theme/ThemeChoice.kt`: `ThemeChoice`, `ThemeSetting`, and `PreferencesThemeStore`, which keeps the choice in its own
   preference file and reads it before the first frame.
 - Resources: texts in `res/values/strings.xml`; colours used by XML (widget, launcher icon, splash) in

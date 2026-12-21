@@ -167,7 +167,7 @@ class InsightsUpgradesTest {
         assertEquals(listOf("Read", "Walk", "Yoga", "Meditate"), opened.yearCards())
     }
 
-    @Test fun `011 AC8 - Read from March to December 19, 214 of 293 days over 10 months, 73 percent`() = runTest {
+    @Test fun `011 AC8 as 013 R1 changes it - Read from March to December 19 shows December's figure, 18 of 18 days`() = runTest {
         val (read) = habits("Read")
         val march = YearMonth.of(2026, 3)
         val months = (0..7).map { march.plusMonths(it.toLong()) }
@@ -179,9 +179,10 @@ class InsightsUpgradesTest {
         val opened = open(data)
         opened.insights.choose(InsightsView.Year); runCurrent()
         val year = opened.ready().year.single().year
-        assertEquals(year.months.map { it.month.monthValue to it.done }.toString(), 214 to 293, year.done to year.finished)
         assertEquals(10, year.trackedMonths)
-        assertEquals(73, year.percentage)
+        assertEquals(dec, year.figure!!.month)
+        assertEquals(18 to 18, year.figure!!.done to year.figure!!.finished)
+        assertEquals(100, year.percentage)
         assertEquals("January and February are before the first data: blank", listOf(true, true), year.months.take(2).map { it.beforeData })
         assertFalse(YearGeometry.showsDash(year.months[0]))
     }
@@ -210,7 +211,7 @@ class InsightsUpgradesTest {
         val chart = opened.chart()
         assertEquals(InsightsView.Year, chart.view)
         assertTrue(chart.showsSwitch)
-        assertEquals(8, chart.year!!.year.done)
+        assertEquals(8, chart.year!!.year.current.done)
 
         opened.insights.choose(InsightsView.Month); runCurrent()
         assertNull("one view at a time", opened.chart().year)

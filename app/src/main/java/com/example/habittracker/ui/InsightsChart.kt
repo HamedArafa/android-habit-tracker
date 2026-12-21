@@ -175,6 +175,8 @@ internal fun InsightsCard(
     modifier: Modifier = Modifier,
     /** A line under the name in moss, ending "…": the goal (012 R39), or "1 h since Nov" (R40). */
     goal: String? = null,
+    /** "Oct" before the figure when it is another month's (013 R14): 13 sp, medium, muted, on its baseline. */
+    figureMonth: String? = null,
     chart: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -199,11 +201,19 @@ internal fun InsightsCard(
                 subtitle?.let { Text(it, fontSize = 13.sp, color = colors.onSurfaceVariant) }
             }
             // The em dash before the 3rd: nothing to say yet (010 R17).
-            Text(
-                percentage?.let { formatPercent(it) } ?: "—",
+            Row(
                 Modifier.let { if (oneRow) it.alignByBaseline() else it },
-                fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
-            )
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                figureMonth?.let {
+                    Text(it, Modifier.alignByBaseline(), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant)
+                }
+                Text(
+                    percentage?.let { formatPercent(it) } ?: "—",
+                    Modifier.alignByBaseline(),
+                    fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
+                )
+            }
         }
         chart()
     }

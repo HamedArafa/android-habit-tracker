@@ -106,14 +106,20 @@ data class YearProgress(val months: List<MonthPoint>) {
     val current: MonthPoint get() = months.last()
     private val tracked: List<MonthPoint> get() = months.filter { it.tracked }
 
-    /** Ticks out of finished days, in the months that tracked the habit (R13). */
-    val done: Int get() = tracked.sumOf { it.done }
-    val finished: Int get() = tracked.sumOf { it.finished }
     val trackedMonths: Int get() = tracked.size
-    val percentage: Int? get() = Progress.percentage(done, finished)
 
     /** month(habit) of R8: the last of these months that tracked it, or null if none did. */
     val lastTracked: MonthPoint? get() = tracked.lastOrNull()
+
+    /**
+     * The month whose figure the card shows beside the name (013 R1): this month when it tracks the habit, so far and
+     * without today, else the last month that did, all its days. The cards are sorted by the same (R8). Its
+     * percentage is null on the 1st and 2nd of this month (013 R3), and there is no 12 months' total any more.
+     */
+    val figure: MonthPoint? get() = lastTracked
+
+    /** The figure's percentage, the label of its point on the chart. */
+    val percentage: Int? get() = figure?.percentage
 
     /**
      * One line per goal on the chart (012 R17, R41), numbered by when it first appears in a tracked month; the

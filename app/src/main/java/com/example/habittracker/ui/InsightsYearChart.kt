@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.example.habittracker.R
 import com.example.habittracker.domain.GoalLine
 import com.example.habittracker.domain.MonthPoint
+import com.example.habittracker.domain.Progress
 import com.example.habittracker.domain.YearProgress
 import com.example.habittracker.ui.theme.LocalGridColors
 import com.example.habittracker.ui.theme.LocalIsDark
@@ -70,8 +73,13 @@ import kotlinx.coroutines.delay
 /** The year's plot on Insights, and alone on a habit's page (011 R13, R23). The band and labels add to it. */
 internal val YearPlotHeight = 96.dp
 internal val HabitPageYearPlotHeight = 160.dp
-/** Room above the plot for "100 %" and for the current month's value at 100 % (R14). */
+/** Room above the plot for "100 %" (R14). The readout needs more: see [readoutBand] (013 R11). */
 private val YearBandHeight = 16.dp
+/** The readout's pill: 12 sp on a 16 sp line, 4 dp above and below (013 R10); 2 dp under the chart's top, 6 dp above 100 %. */
+private val ReadoutLine = 16.sp
+private val ReadoutPadding = 4.dp
+private val ReadoutTop = 2.dp
+private val ReadoutGap = 6.dp
 private val YearLabelsHeight = 24.dp
 /** Above the band, the names of goals where they start, on a chart with more than one goal (012 R41a). */
 private val GoalLabelsHeight = 16.dp
@@ -105,13 +113,6 @@ internal object YearGeometry {
             if (runs.isEmpty() || runs.last().last() != i - 1) runs += mutableListOf(i) else runs.last() += i
         }
         return runs
-    }
-
-    /** The current month's value goes below its dot when the month before was higher, off the line coming in (R14). */
-    fun valueBelow(values: List<Int?>): Boolean {
-        val now = values.lastOrNull() ?: return false
-        val before = values.getOrNull(values.size - 2) ?: return false
-        return before > now
     }
 
     /** What sits under a slot: a dash for a month that didn't track the habit, nothing before the app's data (R15). */
@@ -175,17 +176,58 @@ internal object YearGeometry {
     }
 }
 
+/**
+ * TalkBack's sentence for a year's card: the month its figure is for, and that month's days, ticks and percentage
+ * (013 R4): "Quran. December so far, 18 of 18 days, 100 percent." or "Meditate. October, 27 of 30 days, 90 percent."
+ * On the 1st and 2nd: "Quran. December so far. Percentage from Dec 3." (R3). The templates are the strings'.
+ */
+internal fun yearSentence(
+    title: String,
+    year: YearProgress,
+    none: String,
+    now: String,
+    month: String,
+    from: String,
+    monthName: (YearMonth) -> String,
+    fromDay: (YearMonth) -> String,
+): String {
+    val figure = year.figure ?: return none.format(title)
+    val percentage = figure.percentage
+    return when {
+        percentage == null -> from.format(title, monthName(figure.month), fromDay(figure.month))
+        figure.month == year.current.month -> now.format(title, monthName(figure.month), figure.done, figure.finished, percentage)
+        else -> month.format(title, monthName(figure.month), figure.done, figure.finished, percentage)
+    }
+}
+
+/** The short month the head names before its figure when it isn't this month's: "Oct" of "Oct 90%" (013 R14). */
+internal fun YearProgress.figureMonth(): YearMonth? = figure?.month?.takeIf { it != current.month && figure?.percentage != null }
+
+/** The readout's parts, one line (013 R6, R10): "Sep" or "Dec so far", " · 2 rubʿ", "80%"; "Jul not tracked". */
+internal data class Readout(val lead: String, val goal: String?, val percentage: Int?)
+
+internal fun readout(point: MonthPoint, isNow: Boolean, monthName: String, soFar: String, notTracked: String): Readout = when {
+    !point.tracked -> Readout(notTracked.format(monthName), null, null)
+    else -> Readout(if (isNow) soFar.format(monthName) else monthName, point.goal?.written, point.percentage)
+}
+
 /** One habit over the last 12 months: its head, its lines and their legend (011 R13 to R17, 012 R17, R40 to R42). */
 @Composable
 internal fun YearCardView(title: String, year: YearProgress, plotHeight: Dp, modifier: Modifier = Modifier) {
+    // The last month's figure (013 R1), with its month when it isn't this one (R14), or when it starts (R3).
     val percentage = year.percentage
-    val now = year.current
-    val base = when {
-        year.trackedMonths == 0 -> stringResource(R.string.insights_year_none_a11y, title)
-        percentage == null -> stringResource(R.string.insights_year_a11y_no_percent, title, year.done, year.finished)
-        now.percentage == null -> stringResource(R.string.insights_year_a11y_no_now, title, year.done, year.finished, percentage)
-        else -> stringResource(R.string.insights_year_a11y, title, year.done, year.finished, percentage, now.month.format(monthNameFormat), now.percentage!!)
-    }
+    val fromDay = { month: YearMonth -> month.atDay(Progress.FIRST_PERCENTAGE_DAY).format(shortDayFormat) }
+    val base = yearSentence(
+        title, year,
+        none = stringResource(R.string.insights_year_none_a11y),
+        now = stringResource(R.string.insights_year_a11y_now),
+        month = stringResource(R.string.insights_year_a11y_month),
+        from = stringResource(R.string.insights_year_a11y_from),
+        monthName = { it.format(monthNameFormat) },
+        fromDay = fromDay,
+    )
+    val figure = year.figure
+    val startsLater = figure?.takeIf { it.percentage == null }?.let { stringResource(R.string.insights_percentage_from, fromDay(it.month)) }
     // With two goals or more, TalkBack lists them in order: "Fajr January to June, in the mosque July to December." (R17)
     val and = stringResource(R.string.runs_and)
     val runTemplate = stringResource(R.string.month_run_a11y) // "%1$s to %2$s", filled in below
@@ -201,7 +243,10 @@ internal fun YearCardView(title: String, year: YearProgress, plotHeight: Dp, mod
     val goalLine = year.goalNow?.let { goal ->
         year.goalSince?.let { stringResource(R.string.goal_since, goal.written, it.format(shortMonthNameFormat)) } ?: goal.written
     }
-    InsightsCard(title, percentage, subtitle = null, sentence = sentence, modifier = modifier, goal = goalLine) {
+    InsightsCard(
+        title, percentage, subtitle = startsLater, sentence = sentence, modifier = modifier, goal = goalLine,
+        figureMonth = year.figureMonth()?.format(shortMonthNameFormat),
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             YearChart(year, plotHeight)
             if (year.lines.size > 1) GoalLegend(year, title)
@@ -300,6 +345,11 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
     val isDark = LocalIsDark.current
     val labelled = if (manyGoals) YearGeometry.labelled(year) else emptyList()
     val labelBand = if (labelled.isNotEmpty()) GoalLabelsHeight else 0.dp
+    // Above the 100 % line: the readout's height plus 8 dp, measured from the text, so 32 dp at 100 % font and 48 dp at
+    // 200 %; never less than the goal labels and "100 %" need. Touching never moves the plot (013 R11).
+    val density = LocalDensity.current
+    val pillHeight = with(density) { ReadoutLine.toDp() } + ReadoutPadding * 2
+    val band = maxOf(labelBand + YearBandHeight, ReadoutTop + pillHeight + ReadoutGap)
 
     var width by remember { mutableStateOf(0f) }
     var reading by remember(year) { mutableStateOf<Int?>(null) }
@@ -314,7 +364,7 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
         if (width > 0) reading = YearGeometry.monthAt(x, width, rtl)
     }
 
-    Box(Modifier.fillMaxWidth().height(labelBand + YearBandHeight + plotHeight + YearLabelsHeight).onSizeChanged { width = it.width.toFloat() }) {
+    Box(Modifier.fillMaxWidth().height(band + plotHeight + YearLabelsHeight).onSizeChanged { width = it.width.toFloat() }) {
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -334,7 +384,7 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
                     )
                 },
         ) {
-            val top = (labelBand + YearBandHeight).toPx()
+            val top = band.toPx()
             val h = plotHeight.toPx()
             val bottom = top + h
             val w = size.width
@@ -345,8 +395,9 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
             // 100 %, labelled just above its start, outside the plot; a hairline at 0 (R14).
             drawLine(chart.chartCeiling, Offset(0f, top + line / 2), Offset(w, top + line / 2), line)
             drawLine(chart.chartBase, Offset(0f, bottom - line / 2), Offset(w, bottom - line / 2), line)
+            // While a month is touched, the readout covers "100 %" and the goal labels; they come back on release (R11).
             val ceilingText = measurer.measure(ceiling, small)
-            drawText(ceilingText, topLeft = Offset(if (rtl) w - ceilingText.size.width else 0f, top - ceilingText.size.height - 1.dp.toPx()))
+            if (reading == null) drawText(ceilingText, topLeft = Offset(if (rtl) w - ceilingText.size.width else 0f, top - ceilingText.size.height - 1.dp.toPx()))
 
             // Not tracked in any of these months: an empty plot that says so, no line, no dashes (R30).
             if (year.trackedMonths == 0) {
@@ -413,15 +464,7 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
                     }
                 }
             }
-            // The current month's value, its end at the dot: above it, or below when the month before was higher (R14).
-            values[last]?.let { value ->
-                val text = measurer.measure(formatPercent(value), valueStyle)
-                val dot = Offset(x(last), y(value))
-                val left = if (rtl) dot.x else dot.x - text.size.width
-                val textTop = if (YearGeometry.valueBelow(values)) dot.y + 20.dp.toPx() - text.size.height / 2f
-                else dot.y - 10.dp.toPx() - text.size.height
-                drawValue(text, Offset(left.coerceIn(0f, (w - text.size.width).coerceAtLeast(0f)), textTop), colors.surfaceContainerLowest)
-            }
+            // No value beside the gold dot: the head's figure is the same number (013 R15).
 
             // The months' first letters, the current one in ink (R16).
             val labelTop = bottom + 6.dp.toPx()
@@ -432,7 +475,7 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
 
             // Where a goal first appears, its name above the plot with its marker, and a dotted guide down to its first
             // point (012 R41a). Hidden from TalkBack, which reads the card's sentence.
-            if (labelled.isNotEmpty()) {
+            if (labelled.isNotEmpty() && reading == null) {
                 val gap = 6.dp.toPx()
                 val markerRoom = 10.dp.toPx()
                 val texts = labelled.map { (line, _) ->
@@ -465,44 +508,59 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
                 }
             }
 
-            reading?.let { i -> drawLine(colors.onSurface.copy(alpha = 0.5f), Offset(x(i), top), Offset(x(i), bottom), line) }
+            // The hairline from the readout's bottom to the touched point, or to the dash of a month not tracked (R12).
+            reading?.let { i ->
+                val end = values[i]?.let { y(it) } ?: bottom
+                drawLine(colors.onSurface.copy(alpha = 0.5f), Offset(x(i), (ReadoutTop + pillHeight).toPx()), Offset(x(i), end), line)
+            }
         }
 
         reading?.let { i -> YearReadout(points[i], i == last, x = YearGeometry.x(i, width, rtl), width = width) }
 
         // TalkBack moves month by month (R17). The drawing itself says nothing.
-        MonthsForTalkBack(points, Modifier.fillMaxWidth().height(labelBand + YearBandHeight + plotHeight))
+        MonthsForTalkBack(points, Modifier.fillMaxWidth().height(band + plotHeight))
     }
 }
 
-/** "Mar · 2 rubʿ" or "Mar" and "60 %", "Dec so far", or "Jul · not tracked" (R17, 012 R43): no days, on the TL's word. */
+/**
+ * The readout on one line, in a pill above the plot (013 R6, R10, R11, R13): "Sep 80%", "Sep · 2 rubʿ 80%",
+ * "Dec so far 44%", "Jul not tracked". Centred on the month and kept inside the chart; a goal too long ellipsizes,
+ * the month and the percentage are never cut. Mirrored with the chart in right-to-left languages.
+ */
 @Composable
 private fun YearReadout(point: MonthPoint, isNow: Boolean, x: Float, width: Float) {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val name = point.month.format(shortMonthNameFormat)
-    var bubble by remember { mutableStateOf(0) }
-    val left = (x - bubble / 2f).coerceIn(0f, (width - bubble).coerceAtLeast(0f))
-    Column(
+    val parts = readout(
+        point, isNow, point.month.format(shortMonthNameFormat),
+        soFar = stringResource(R.string.insights_month_now),
+        notTracked = stringResource(R.string.insights_month_not_tracked),
+    )
+    var pill by remember { mutableStateOf(0) }
+    val left = (x - pill / 2f).coerceIn(0f, (width - pill).coerceAtLeast(0f))
+    val text = TextStyle(fontSize = 12.sp, lineHeight = ReadoutLine, fontWeight = FontWeight.Medium, color = colors.inverseOnSurface)
+    Row(
         Modifier
-            .offset { IntOffset(left.toInt(), with(density) { 2.dp.roundToPx() }) }
-            .onSizeChanged { bubble = it.width }
-            .widthIn(max = 180.dp)
-            .background(colors.inverseSurface, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .offset { IntOffset(left.toInt(), with(density) { ReadoutTop.roundToPx() }) }
+            .onSizeChanged { pill = it.width }
+            .widthIn(max = with(density) { width.toDp() })
+            .background(colors.inverseSurface, RoundedCornerShape(percent = 50))
+            .padding(horizontal = 10.dp, vertical = ReadoutPadding)
             .clearAndSetSemantics { },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val goal = point.goal?.written
-        val head = when {
-            !point.tracked -> stringResource(R.string.insights_month_not_tracked, name)
-            goal != null && isNow -> stringResource(R.string.readout_goal_now, name, goal)
-            goal != null -> stringResource(R.string.readout_goal, name, goal)
-            isNow -> stringResource(R.string.insights_month_now, name)
-            else -> name
+        Text(parts.lead, style = text, maxLines = 1, softWrap = false)
+        parts.goal?.let {
+            Text(" · $it", Modifier.weight(1f, fill = false), style = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(head, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = colors.inverseOnSurface)
-        point.percentage?.let {
-            Text(formatPercent(it), fontSize = 12.sp, lineHeight = 16.sp, color = colors.inverseOnSurface)
+        parts.percentage?.let {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                formatPercent(it),
+                style = text.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

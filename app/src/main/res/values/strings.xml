@@ -98,12 +98,13 @@
     <string name="insights_starts_tomorrow">Your line starts tomorrow</string>
     <string name="insights_year_none">Not tracked in the last 12 months</string>
     <string name="insights_year_none_a11y">%1$s. Not tracked in the last 12 months.</string>
-        <string name="insights_month_now">%1$s so far</string>
-    <string name="insights_month_not_tracked">%1$s · not tracked</string>
-    <string name="insights_year_a11y">%1$s. 12 months, %2$d of %3$d days, %4$d percent. %5$s %6$d percent.</string>
-    <!-- When the current month has no percentage (the 1st and 2nd, or not tracked), and when the year has none yet. -->
-    <string name="insights_year_a11y_no_now">%1$s. 12 months, %2$d of %3$d days, %4$d percent.</string>
-    <string name="insights_year_a11y_no_percent">%1$s. 12 months, %2$d of %3$d days.</string>
+    <!-- The readout when a month is touched, on one line (013 R6, R10): "Dec so far 44%", "Jul not tracked". -->
+    <string name="insights_month_now">%1$s so far</string>
+    <string name="insights_month_not_tracked">%1$s not tracked</string>
+    <!-- The card's sentence: the month its figure is for (013 R4); on the 1st and 2nd, when the percentage starts (R3). -->
+    <string name="insights_year_a11y_now">%1$s. %2$s so far, %3$d of %4$d days, %5$d percent.</string>
+    <string name="insights_year_a11y_month">%1$s. %2$s, %3$d of %4$d days, %5$d percent.</string>
+    <string name="insights_year_a11y_from">%1$s. %2$s so far. Percentage from %3$s.</string>
     <!-- TalkBack, month by month inside the year's chart (011 R17). -->
     <string name="insights_month_a11y">%1$s, %2$d of %3$d days, %4$d percent</string>
     <string name="insights_month_now_a11y">%1$s so far, %2$d of %3$d days</string>
@@ -290,8 +291,6 @@
     <string name="merge_failed">Couldn’t make them one habit. Nothing was changed.</string>
     <!-- Year chart (R40, R42, R43). -->
     <string name="goal_since">%1$s since %2$s</string>
-    <string name="readout_goal">%1$s · %2$s</string>
-    <string name="readout_goal_now">%1$s so far · %2$s</string>
     <!-- TalkBack: the goals in order, "Fajr January to June, in the mosque July to December." (R17). -->
     <string name="goal_months_a11y">%1$s %2$s</string>
     <string name="month_run_a11y">%1$s to %2$s</string>

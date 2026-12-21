@@ -394,11 +394,7 @@ class HabitGoalsUiTest {
     }
 
     @Test fun `012 R43 - the readout names the month and its goal, without the days`() {
-        val xml = java.io.File("src/main/res/values/strings.xml").readText()
-        fun string(name: String) = Regex("<string name=\"$name\">([^<]*)</string>").find(xml)?.groupValues?.get(1)
-        assertEquals("%1\$s · %2\$s", string("readout_goal"))
-        assertEquals("%1\$s so far · %2\$s", string("readout_goal_now"))
-        assertEquals("%1\$s so far", string("insights_month_now"))
+        // Its parts and their order are 013's now: "Sep · 2 rubʿ 80%" (013 AC10).
         val chart = java.io.File("src/main/java/com/example/habittracker/ui/InsightsYearChart.kt").readText()
         val readout = chart.substringAfter("private fun YearReadout").substringBefore("private fun MonthsForTalkBack")
         assertFalse(readout.contains("point.done") || readout.contains("point.finished"))
