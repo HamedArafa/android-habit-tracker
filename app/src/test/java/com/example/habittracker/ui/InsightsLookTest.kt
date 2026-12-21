@@ -56,10 +56,10 @@ class InsightsLookTest {
         assertTrue(chart.contains("drawText(ceilingText, topLeft = Offset(if (rtl) w - ceilingText.size.width else 0f,"))
     }
 
-    @Test fun `009 R16 - Settings says Version 1,5, the v1,5 release`() {
+    @Test fun `009 R16 - Settings says Version 1,6, the v1,6 release`() {
         val gradle = File("build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionName = \"1.5\""))
-        assertTrue(gradle.contains("versionCode = 4"))
+        assertTrue(gradle.contains("versionName = \"1.6\""))
+        assertTrue(gradle.contains("versionCode = 5"))
     }
 
     @Test fun `010 R12 - day labels at 1, 8, 15, 22 and the last day`() {

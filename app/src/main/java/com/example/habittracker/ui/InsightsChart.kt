@@ -294,6 +294,9 @@ private fun ProgressChart(progress: MonthProgress, plotHeight: Dp) {
                     close()
                 }
                 drawPath(area, chart.chartArea)
+                // The day being read: a 1 dp moss hairline from the ceiling to the baseline, over the area and under
+                // the line and the dot, as on the year's chart (R13, 014 R28).
+                reading?.let { day -> drawLine(colors.onSurfaceVariant, Offset(x(day), 0f), Offset(x(day), h), line) }
                 val path = Path().apply {
                     moveTo(points.first().x, points.first().y)
                     points.drop(1).forEach { lineTo(it.x, it.y) }
@@ -349,11 +352,6 @@ private fun ProgressChart(progress: MonthProgress, plotHeight: Dp) {
                 drawText(text, topLeft = Offset(cx - text.size.width / 2f, labelTop))
             }
             if (todayText != null && todayX != null) drawText(todayText, topLeft = Offset(todayX - todayText.size.width / 2f, labelTop))
-
-            // The day being read: a hairline on its point (R13).
-            reading?.let { day ->
-                drawLine(colors.onSurface.copy(alpha = 0.5f), Offset(x(day), 0f), Offset(x(day), h), line)
-            }
         }
 
         reading?.let { day -> if (day == progress.today?.dayOfMonth) TodayReadout(progress, day, width, rtl) else Readout(progress, day, width, rtl) }

@@ -265,7 +265,7 @@ class HabitRulesTest {
 
     // ---- renaming (002 R10) ------------------------------------------------------------------
 
-    @Test fun `002 AC10 - renaming changes the name in past months too and keeps their checkmarks`() {
+    @Test fun `002 AC10 - renameHabit, for older data, changes the name in every month and keeps the checkmarks`() {
         val oldTick = Completion(LocalDate.of(2026, 11, 5), "read")
         val data = TrackerData(habits = listOf(read), links = mapOf(nov to listOf("read"), dec to listOf("read")), completions = setOf(oldTick))
         val after = ok(HabitRules.renameHabit(data, "read", "Read 20 pages"))

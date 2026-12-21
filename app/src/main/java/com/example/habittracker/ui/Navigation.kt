@@ -5,13 +5,11 @@ package com.example.habittracker.ui
  * from Month, and [HabitChart] from Habits (010 R18). The app always opens on [Month], also without any habits
  * (006 R10).
  */
-enum class Screen { Month, Insights, Habits, MonthHabits, HabitChart, Settings,
-    /** Make it a goal of…, opened from <Month> habits (012 R36). */
-    Merge;
+enum class Screen { Month, Insights, Habits, MonthHabits, HabitChart, Settings;
 
     /** The tab a screen belongs to: a page opened from a tab keeps it selected. */
     val tab: Screen get() = when (this) {
-        MonthHabits, Merge -> Month
+        MonthHabits -> Month
         HabitChart -> Habits
         else -> this
     }
@@ -20,7 +18,6 @@ enum class Screen { Month, Insights, Habits, MonthHabits, HabitChart, Settings,
     val back: Screen? get() = when (this) {
         Month -> null
         HabitChart -> Habits
-        Merge -> MonthHabits
         else -> Month
     }
 }

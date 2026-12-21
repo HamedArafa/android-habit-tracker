@@ -256,12 +256,13 @@ class MonthHabitsViewModelTest {
         assertEquals(created("id2", "Swim", dec), vm.createHabit("Swim"))
     }
 
-    @Test fun `006 AC4 - renaming works in both sections and refuses taken names`() = runTest {
+    @Test fun `006 AC4 - renaming changes the month being edited, refuses a name it has, and not a tracked habit`() = runTest {
+        // Since 014, Rename is for the month's habits only, and changes that month (014 R2, R6).
         val vm = opened(november, editing = MutableStateFlow(nov))
-        assertNull(vm.renameHabit("water", "Water")); assertNull(vm.renameHabit("yoga", "Stretching")); runCurrent()
-        assertEquals("Water", vm.ready().linked.first().habit.name)
-        assertEquals("Stretching", vm.ready().notTracked.single { it.habit.id == "yoga" }.habit.name)
-        assertEquals(HabitError.DuplicateName, vm.renameHabit("walk", "READ"))
+        assertTrue(vm.renameInMonth("water", "Hydrate") is RenameResult.Done); runCurrent()
+        assertEquals("Hydrate", vm.ready().linked.first().habit.name)
+        assertEquals(RenameResult.Refused(HabitError.DuplicateName), vm.renameInMonth("walk", "HYDRATE"))
+        assertEquals(RenameResult.Refused(HabitError.UnknownHabit), vm.renameInMonth("yoga", "Stretching"))
     }
 
     @Test fun `006 AC10 - an unticked habit is deleted from every month with undo, a ticked one can't be`() = runTest {

@@ -18,11 +18,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -227,24 +231,56 @@ internal fun Modifier.liftAndDrag(key: Any, gesture: LiftAndDrag): Modifier = co
                 return@awaitEachGesture
             }
             handled.onStart()
-            var lifted = true
-            try {
-                while (true) {
+            followUntilUp(
+                next = {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == pressed.id } ?: break
-                    val moved = change.positionChange()
+                    val step = event.changes.firstOrNull { it.id == pressed.id }?.let(::dragStep)
                     event.changes.forEach { it.consume() }
-                    if (change.changedToUpIgnoreConsumed()) {
-                        lifted = false
-                        latest.onEnd()
-                        return@awaitEachGesture
-                    }
-                    if (moved != Offset.Zero) latest.onDrag(moved)
-                }
-            } finally {
-                if (lifted) latest.onCancel()
-            }
+                    step
+                },
+                onDrag = { latest.onDrag(it) },
+                onEnd = { latest.onEnd() },
+                onCancel = { latest.onCancel() },
+            )
         }
+    }
+}
+
+/** One pointer event, as a lifted thing sees it: how far the finger moved, and whether it was let go. */
+internal data class DragStep(val moved: Offset, val up: Boolean)
+
+/**
+ * [change] as a [DragStep]. The move is read from the positions, so it is there whether or not the change was
+ * consumed: a consumed change's `positionChange()` is zero, which left a long-pressed row lifted but still (014 R8).
+ */
+internal fun dragStep(change: PointerInputChange): DragStep =
+    DragStep(change.position - change.previousPosition, change.changedToUpIgnoreConsumed())
+
+/**
+ * Moves a lifted thing with the finger until the finger leaves the screen, then drops it with [onEnd] (009 R22,
+ * 014 R8). A finger held still, however long, keeps it lifted: nothing here ends on time. [next] gives null when the
+ * pointer is gone, and a cancelled gesture calls [onCancel].
+ */
+internal inline fun followUntilUp(
+    // Inline, so [next] can wait for pointer events in the gesture's own scope.
+    next: () -> DragStep?,
+    onDrag: (Offset) -> Unit,
+    onEnd: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    var lifted = true
+    try {
+        while (true) {
+            val step = next() ?: break
+            if (step.up) {
+                lifted = false
+                onEnd()
+                return
+            }
+            if (step.moved != Offset.Zero) onDrag(step.moved)
+        }
+    } finally {
+        if (lifted) onCancel()
     }
 }
 
@@ -253,4 +289,44 @@ private suspend fun AwaitPointerEventScope.takeUntilUp() {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         event.changes.forEach { it.consume() }
     } while (event.changes.any { it.pressed })
+}
+
+
+/**
+ * A top bar's title on one line. A bar is 64 dp tall, so a second line is cut in half: at 200 % font on a 360 dp phone
+ * "December habits" was. The text shrinks just enough to fit, down to [titleScale]'s floor, and only past that ends
+ * in "…".
+ */
+@Composable
+internal fun BarTitle(text: String) {
+    val style = LocalTextStyle.current.copy(fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints {
+        val room = with(LocalDensity.current) { maxWidth.toPx() }
+        val scale = titleScale(room) { s ->
+            measurer.measure(text, style.copy(fontSize = style.fontSize * s), maxLines = 1, softWrap = false).size.width.toFloat()
+        }
+        Text(
+            text,
+            style = style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight * scale),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * How much a title shrinks to fit in [room] pixels, given its [width] at a scale: 1 when it fits, never below 0.5
+ * (then "…"). Measured again at each try, because Android 14 scales big text less than small text at large font
+ * sizes, so halving the sp doesn't halve the width.
+ */
+internal inline fun titleScale(room: Float, width: (Float) -> Float): Float {
+    var scale = 1f
+    repeat(6) {
+        val w = width(scale)
+        if (w <= room || w <= 0f) return scale
+        scale = (scale * room / w * 0.98f).coerceAtLeast(0.5f)
+        if (scale == 0.5f) return scale
+    }
+    return scale
 }

@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.habittracker.R
-import androidx.compose.ui.res.painterResource
 import com.example.habittracker.domain.GoalTarget
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
@@ -138,35 +137,33 @@ fun CreateHabitSheet(
 internal fun showsGoalRow(names: List<Habit>, text: String): Boolean = HabitRules.nameProblem(names, text)?.existing == null
 
 /**
- * The habit a rename to [text] would join, if [text] is another habit's name, ignoring case and spaces at the ends
- * (012 R46, AC32). Null for a free name or the habit's own.
+ * Rename, in the month on screen only (014 R2, R20, R21). The name field's helper says so: "Only December changes.
+ * Other months keep “Drink water”."; a name another habit of the month has is refused: "“Project” is already in
+ * December." A name used only in other months is a name like any other.
  */
-internal fun joinOffer(names: List<Habit>, text: String, renaming: Habit): Habit? =
-    HabitRules.nameProblem(names, text, renaming)?.existing
-
 @Composable
 fun RenameHabitSheet(
     habit: Habit,
-    names: List<Habit>,
+    monthName: String,
+    /** The month's habits: only their names are taken (R4). */
+    monthHabits: List<Habit>,
     onRename: (String) -> HabitError?,
     onDismiss: () -> Unit,
-    /** Renaming to another habit's name offers to join them; the join page does it (012 R46). */
-    onJoin: ((Habit) -> Unit)? = null,
 ) =
     NameSheet(
         title = stringResource(R.string.rename_title),
         confirm = stringResource(R.string.save),
-        names = names,
+        names = monthHabits,
         onConfirm = { onRename(it).closeOrRefuse() },
         onDismiss = onDismiss,
         initial = habit.name,
         renaming = habit,
-        join = onJoin?.let { JoinOffer(habit, it) },
-        lastRow = { RenameHint(it) },
+        takenIn = monthName,
+        hint = stringResource(R.string.rename_month_hint, monthName, habit.name),
+        // Save is on once the name is new (R20): the habit's own name, in any case, isn't.
+        blocks = { text -> text.trim().equals(habit.name, ignoreCase = true) },
+        lastRow = { button -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { button() } },
     )
-
-/** On the rename sheet, what to do when the new name is another habit's (012 R46). */
-private class JoinOffer(val renaming: Habit, val onJoin: (Habit) -> Unit)
 
 /**
  * Only for older data, which can have two habits with one name: the month already tracks the other one, so
@@ -213,11 +210,16 @@ private fun NameSheet(
     renaming: Habit? = null,
     existing: ExistingHabits? = null,
     needsText: Boolean = false,
-    join: JoinOffer? = null,
+    /** A taken name is "already in <month>" (014 R21), not "already exists". */
+    takenIn: String? = null,
+    /** The field's helper text, in moss, when there is no error (014 R20). */
+    hint: String? = null,
     /** Under the field and its status line; told whether the name is taken (012 R35). */
     belowField: (@Composable (nameTaken: Boolean) -> Unit)? = null,
     /** Something below the field keeps the button off (012 R35: the goal's errors). */
     confirmBlocked: Boolean = false,
+    /** Keeps the button off for this text, with nothing said (014 R20). */
+    blocks: (String) -> Boolean = { false },
     lastRow: @Composable (button: @Composable () -> Unit) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -242,10 +244,9 @@ private fun NameSheet(
         ?.takeUnless { accepted || (it.error == HabitError.BlankName && !triedToSave) }
     val taken = problem?.existing
     val offered = taken?.takeIf { existing != null && !existing.isTracked(it.id) }
-    val joining = taken?.takeIf { join != null }
     val errorText: String? = when {
         offered != null -> null // the section that offers it says so
-        joining != null -> null // the join row says so (012 R46)
+        taken != null && takenIn != null -> stringResource(R.string.error_in_month, taken.name, takenIn)
         taken != null && existing != null -> stringResource(R.string.error_already_tracked, taken.name, existing.monthName)
         taken != null -> stringResource(R.string.error_duplicate, taken.name)
         problem != null -> problem.error.message()
@@ -271,7 +272,7 @@ private fun NameSheet(
     fun save() {
         // Read again: the keyboard's Done key or a second tap can come before the next frame.
         val name = field.text
-        if (accepted || (needsText && name.isBlank())) return
+        if (accepted || (needsText && name.isBlank()) || blocks(name)) return
         if (HabitRules.nameProblem(names, name, renaming)?.existing != null) return
         triedToSave = true
         handle(onConfirm(name))
@@ -343,11 +344,8 @@ private fun NameSheet(
                 ),
                 keyboardActions = KeyboardActions(onDone = { save() }),
             )
-            StatusLine(errorText, message, count = text.trim().length)
+            StatusLine(errorText, message, count = text.trim().length, hint = hint)
             belowField?.invoke(taken != null)
-            if (joining != null && join != null) {
-                JoinSection(joining, join.renaming) { join.onJoin(joining) }
-            }
             if (offered != null && existing != null) {
                 TrackSection(offered, existing.monthName) {
                     // Read again, as in save(): a second tap must not track twice.
@@ -357,7 +355,7 @@ private fun NameSheet(
             lastRow {
                 Button(
                     onClick = ::save,
-                    enabled = taken == null && !(needsText && text.isBlank()) && !confirmBlocked,
+                    enabled = taken == null && !(needsText && text.isBlank()) && !confirmBlocked && !blocks(text),
                     modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 26.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -394,8 +392,13 @@ private fun SmallDragHandle() {
  * also when empty, so the rows don't move and a screen reader announces it without moving the focus.
  */
 @Composable
-private fun StatusLine(error: String?, message: String?, count: Int) {
-    val color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+private fun StatusLine(error: String?, message: String?, count: Int, hint: String? = null) {
+    val showsHint = error == null && message == null && hint != null
+    val color = when {
+        error != null -> MaterialTheme.colorScheme.error
+        showsHint -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.primary
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp).heightIn(min = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -405,11 +408,11 @@ private fun StatusLine(error: String?, message: String?, count: Int) {
             Icon(Icons.Default.Check, contentDescription = null, Modifier.size(18.dp), tint = color)
         }
         Text(
-            error ?: message.orEmpty(),
+            error ?: message ?: hint.orEmpty(),
             Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-            fontSize = 14.sp,
+            fontSize = if (showsHint) 13.sp else 14.sp,
             lineHeight = 20.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = if (showsHint) FontWeight.Normal else FontWeight.SemiBold,
             color = color,
         )
         Text(
@@ -440,42 +443,6 @@ private fun TrackSection(habit: Habit, monthName: String, onTrack: () -> Unit) {
         Button(onTrack, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 18.dp)) {
             Text(stringResource(R.string.track), fontWeight = FontWeight.SemiBold)
         }
-    }
-}
-
-/**
- * "You already have Project. Make Project 1H one of its goals?" and "Make it a goal" (012 R46), in place of the error.
- * The button wraps under the text when it doesn't fit, as the Track row does. TalkBack announces it when it shows.
- */
-@Composable
-private fun JoinSection(existing: Habit, renaming: Habit, onJoin: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val text = stringResource(R.string.rename_join, existing.name, renaming.name)
-    Box(
-        Modifier
-            .padding(top = 2.dp, bottom = 8.dp)
-            .fillMaxWidth()
-            .background(colors.background, RoundedCornerShape(14.dp))
-            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-    ) {
-        SideBySideOrStacked(
-            {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(R.drawable.ic_merge), contentDescription = null, Modifier.size(20.dp), tint = colors.primary)
-                    Text(bold(text, existing.name), fontSize = 14.sp, color = colors.onSurface)
-                }
-            },
-            {
-                Button(
-                    onJoin,
-                    Modifier.heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer, contentColor = colors.primary),
-                ) { Text(stringResource(R.string.make_it_a_goal), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-            },
-            startLines = 3,
-        )
     }
 }
 

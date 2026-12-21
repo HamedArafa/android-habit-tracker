@@ -101,7 +101,7 @@ data class MonthPoint(
     val percentage: Int? get() = if (tracked) Progress.percentage(done, finished) else null
 }
 
-/** A habit over the last 12 months, the current one last (011 R11, R13). */
+/** A habit over the last 12 months, or 6 (014 R12), the current one last (011 R11, R13). */
 data class YearProgress(val months: List<MonthPoint>) {
     val current: MonthPoint get() = months.last()
     private val tracked: List<MonthPoint> get() = months.filter { it.tracked }
@@ -169,17 +169,20 @@ data class GoalLine(val index: Int, val goal: Goal?, val months: List<YearMonth>
 data class Rank(val month: YearMonth?, val percentage: Int?)
 
 object Year {
-    /** The months the year view shows: the last 12, ending with [today]'s (011 R11). */
-    fun months(today: LocalDate): List<YearMonth> {
+    /** The months the year view shows: the last [count], ending with [today]'s (011 R11; 6 on "6 months", 014 R12). */
+    fun months(today: LocalDate, count: Int = 12): List<YearMonth> {
         val current = YearMonth.from(today)
-        return (11 downTo 0).map { current.minusMonths(it.toLong()) }
+        return (count - 1 downTo 0).map { current.minusMonths(it.toLong()) }
     }
 
-    /** [id]'s last 12 months on [today] (R11 to R15). Work it out once per state: it reads every checkmark of [id]. */
-    fun of(data: TrackerData, id: String, today: LocalDate, first: YearMonth? = firstMonth(data)): YearProgress {
+    /**
+     * [id]'s last [count] months on [today] (R11 to R15; 6 months is the same over half the span, 014 R12). Work it out
+     * once per state: it reads every checkmark of [id].
+     */
+    fun of(data: TrackerData, id: String, today: LocalDate, first: YearMonth? = firstMonth(data), count: Int = 12): YearProgress {
         val ticks: Map<YearMonth, Set<Int>> = data.completions.filter { it.habitId == id }
             .groupBy({ YearMonth.from(it.date) }, { it.date.dayOfMonth }).mapValues { it.value.toSet() }
-        return YearProgress(months(today).map { month ->
+        return YearProgress(months(today, count).map { month ->
             val tracked = data.isLinked(month, id)
             val finished = Progress.finishedDays(month, today)
             MonthPoint(

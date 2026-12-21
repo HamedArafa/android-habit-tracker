@@ -6,7 +6,6 @@ import com.example.habittracker.domain.GoalChoice
 import com.example.habittracker.domain.GoalTarget
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitRules
-import com.example.habittracker.domain.MergePlan
 import com.example.habittracker.domain.Outcome
 import com.example.habittracker.domain.Ranking
 import com.example.habittracker.domain.TrackerData
@@ -162,12 +161,13 @@ class YearPercentageTest {
     }
 
     @Test fun `013 R5 - a habit joined from two counts each day of the month once`() {
-        val data = TrackerData(
-            habits = listOf(Habit("q", "Quran"), Habit("r", "Quran 4 rubʿ")),
-            links = mapOf(month(11) to listOf("q", "r")),
-            completions = (ticks("q", month(11), 30) + ticks("q", dec, 18) + ticks("r", dec, 18)).toSet(),
+        // As 012's join left it (the join is gone since 014): one habit, each day ticked once, with the goal it got.
+        val joined = TrackerData(
+            habits = listOf(Habit("q", "Quran", listOf(Goal("g", GoalTarget.Words("4 rubʿ"))))),
+            links = mapOf(month(11) to listOf("q")),
+            monthGoals = mapOf(month(11) to mapOf("q" to "g")),
+            completions = (ticks("q", month(11), 30) + ticks("q", dec, 18)).toSet(),
         )
-        val joined = (HabitRules.merge(data, dec19, MergePlan("r", "q", GoalChoice.New("g", GoalTarget.Words("4 rubʿ")))) as Outcome.Ok).data
         val year = card(joined, "q")
         assertEquals(18 to 18, year.figure!!.done to year.figure!!.finished)
         assertEquals(100, year.percentage)
@@ -193,7 +193,8 @@ class YearPercentageTest {
 
     @Test fun `013 R11 - the readout sits in a band above the 100 percent line that grows with the font`() {
         val chart = File("src/main/java/com/example/habittracker/ui/InsightsYearChart.kt").readText()
-        assertTrue(chart.contains("val band = maxOf(labelBand + YearBandHeight, ReadoutTop + pillHeight + ReadoutGap)"))
+        // The band's sizes are YearGeometry.band's since 014 R29 (tested in ChangesAndFixesTest).
+        assertTrue(chart.contains("val band = YearGeometry.band(pillHeight, labelBand)"))
         assertTrue(chart.contains("val top = band.toPx()"))
         assertTrue("100 % and the goal labels give way while touching", chart.contains("if (reading == null) drawText(ceilingText,"))
     }

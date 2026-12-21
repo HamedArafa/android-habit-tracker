@@ -10,16 +10,20 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
@@ -102,8 +106,8 @@ import com.example.habittracker.domain.GoalChoice
 import com.example.habittracker.domain.GoalTarget
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
-import com.example.habittracker.domain.Merged
 import com.example.habittracker.domain.RemovedGoal
+import com.example.habittracker.domain.Renamed
 import java.time.YearMonth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -124,10 +128,8 @@ fun MonthHabitsScreen(
     focus: String?,
     onFocusShown: () -> Unit,
     onBack: () -> Unit,
-    onOpenMerge: (incomingId: String, keptId: String?) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val notice by viewModel.mergeNotice.collectAsStateWithLifecycle()
     MonthHabitsScreenContent(
         state = state,
         focus = focus,
@@ -138,7 +140,8 @@ fun MonthHabitsScreen(
         onLink = viewModel::link,
         onUnlink = viewModel::unlink,
         onUndoUnlink = { viewModel.undoUnlink(it) },
-        onRename = viewModel::renameHabit,
+        onRename = viewModel::renameInMonth,
+        onUndoRename = { viewModel.undoRename(it) },
         onDelete = viewModel::deleteHabit,
         onUndoDelete = { viewModel.undoDelete(it) },
         onMove = viewModel::moveHabit,
@@ -150,15 +153,11 @@ fun MonthHabitsScreen(
             onEdit = viewModel::editGoal,
             onRemove = viewModel::removeGoal,
             onUndoRemove = { viewModel.undoRemoveGoal(it) },
-            onOpenMerge = onOpenMerge,
-            notice = notice,
-            onNoticeShown = viewModel::noticeShown,
-            onUndoMerge = { viewModel.undoMerge(it) },
         ),
     )
 }
 
-/** What <Month> habits does with goals and joins (012). */
+/** What <Month> habits does with goals (012). */
 class GoalActions(
     val onCreate: (name: String, goal: GoalTarget?) -> CreateResult = { _, _ -> CreateResult.Rejected(HabitError.NotReady) },
     val onSet: (id: String, GoalChoice) -> HabitError? = { _, _ -> null },
@@ -166,10 +165,6 @@ class GoalActions(
     val onEdit: (id: String, goalId: String, GoalTarget) -> HabitError? = { _, _, _ -> null },
     val onRemove: (id: String, goalId: String) -> RemovedGoal? = { _, _ -> null },
     val onUndoRemove: (RemovedGoal) -> Unit = {},
-    val onOpenMerge: (incomingId: String, keptId: String?) -> Unit = { _, _ -> },
-    val notice: MergeNotice? = null,
-    val onNoticeShown: () -> Unit = {},
-    val onUndoMerge: (Merged) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -184,7 +179,8 @@ fun MonthHabitsScreenContent(
     onLink: (id: String, newName: String?) -> HabitError?,
     onUnlink: (String) -> Unlinked?,
     onUndoUnlink: (Unlinked) -> Unit,
-    onRename: (String, String) -> HabitError?,
+    onRename: (String, String) -> RenameResult,
+    onUndoRename: (Renamed) -> Unit = {},
     onDelete: (String) -> DeletedHabit?,
     onUndoDelete: (DeletedHabit) -> Unit,
     onMove: (id: String, to: Int) -> HabitError? = { _, _ -> null },
@@ -247,26 +243,12 @@ fun MonthHabitsScreenContent(
         }
     }
 
-    // After a join, back from its page: "Project 1 hour is now Project, 1 h. All 70 checkmarks are kept." (R37)
-    LaunchedEffect(goals.notice) {
-        val notice = goals.notice ?: return@LaunchedEffect
-        goals.onNoticeShown()
-        val incoming = notice.merged.incoming.name
-        val kept = notice.merged.kept.name
-        val message = if (notice.goal != null) {
-            resources.getQuantityString(R.plurals.merged_message, notice.checkmarks, incoming, kept, notice.goal, notice.checkmarks)
-        } else {
-            resources.getQuantityString(R.plurals.merged_message_no_goal, notice.checkmarks, incoming, kept, notice.checkmarks)
-        }
-        showWithUndo(message) { goals.onUndoMerge(notice.merged) }
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     if (ready != null) {
-                        Text(stringResource(R.string.month_habits_title, monthLabel(ready.month, ready.currentMonth)), fontWeight = FontWeight.SemiBold)
+                        BarTitle(stringResource(R.string.month_habits_title, monthLabel(ready.month, ready.currentMonth)))
                     }
                 },
                 navigationIcon = {
@@ -310,7 +292,6 @@ fun MonthHabitsScreenContent(
                     onRename = { endUndo(); renamingId = it.id },
                     onDelete = ::delete,
                     onGoal = { habit -> if (state.canChangeGoals) { endUndo(); goalSheetId = habit.id } else locked() },
-                    onMerge = { habit -> if (state.canChangeGoals) { endUndo(); goals.onOpenMerge(habit.id, null) } else locked() },
                     // Moving loses nothing, so there is no Undo and no snackbar (009 R25); a snackbar that shows stays.
                     onMove = { id, to -> onMove(id, to) },
                     onLocked = {
@@ -327,14 +308,26 @@ fun MonthHabitsScreenContent(
 
     if (ready == null) return
     if (showCreate) CreateHabitSheet(ready, goals.onCreate, onTrackFromSheet, onDismiss = { showCreate = false })
-    ready.names.firstOrNull { it.id == renamingId }?.let { habit ->
+    // Only a tracked habit can be renamed, in this month (014 R2, R6).
+    ready.monthHabits.firstOrNull { it.id == renamingId }?.let { habit ->
+        val monthName = monthLabel(ready.month, ready.currentMonth)
         RenameHabitSheet(
-            habit, ready.names, onRename = { onRename(habit.id, it) }, onDismiss = { renamingId = null },
-            // Renaming to another habit's name offers to join them (R46); the page does it.
-            onJoin = { other ->
-                renamingId = null
-                goals.onOpenMerge(habit.id, other.id)
+            habit,
+            monthName = monthName,
+            monthHabits = ready.monthHabits,
+            onRename = { name ->
+                when (val result = onRename(habit.id, name)) {
+                    is RenameResult.Refused -> result.error
+                    is RenameResult.Done -> {
+                        // "Renamed in December", with Undo (R3, R20).
+                        result.renamed?.let { renamed ->
+                            showWithUndo(resources.getString(R.string.renamed_in, monthName)) { onUndoRename(renamed) }
+                        }
+                        null
+                    }
+                }
             },
+            onDismiss = { renamingId = null },
         )
     }
     ready.linked.firstOrNull { it.habit.id == goalSheetId }?.let { row ->
@@ -343,7 +336,6 @@ fun MonthHabitsScreenContent(
             habit = row.habit,
             month = ready.month,
             current = ready.currentMonth,
-            today = ready.today,
             monthGoal = ready.goals[id],
             options = ready.goalOptions[id].orEmpty(),
             ticks = ready.ticks(id),
@@ -375,7 +367,6 @@ private fun Sections(
     onMove: (id: String, to: Int) -> HabitError?,
     onLocked: () -> Unit,
     onGoal: (Habit) -> Unit = {},
-    onMerge: (Habit) -> Unit = {},
 ) {
     val monthName = monthLabel(state.month, state.currentMonth)
     val listState = rememberLazyListState()
@@ -418,8 +409,15 @@ private fun Sections(
     }
 
     // The order on screen: the month's, or while a row is moved, where it would land (009 R22).
-    var order by remember(state.linked) { mutableStateOf(state.linked) }
-    var drag by remember(state.linked) { mutableStateOf<RowDrag?>(null) }
+    // A new state while a row is held (a tick from the widget, midnight) doesn't drop it: the order follows the month
+    // again once the row is let go (014 R8).
+    var drag by remember { mutableStateOf<RowDrag?>(null) }
+    var order by remember { mutableStateOf(state.linked) }
+    val followed = remember { arrayOf(state.linked) }
+    if (drag == null && followed[0] != state.linked) {
+        followed[0] = state.linked
+        order = state.linked
+    }
     val view = LocalView.current
     val haptics = LocalHapticFeedback.current
     val resources = LocalContext.current.resources
@@ -575,12 +573,11 @@ private fun Sections(
                             ) {
                                 RowMenu(
                                     row.habit,
-                                    canDelete = row.habit.id !in state.usedIds,
+                                    state.actions(row.habit.id),
                                     onRename = { onRename(row.habit) },
                                     onDelete = { onDelete(row.habit) },
                                     moves = moves,
                                     goal = GoalItem(state.goals[row.habit.id]?.written, monthName) { onGoal(row.habit) },
-                                    onMerge = if (state.canMerge) ({ onMerge(row.habit) }) else null,
                                 )
                                 MoveButton(
                                     painterResource(R.drawable.ic_remove),
@@ -604,13 +601,8 @@ private fun Sections(
             itemsIndexed(state.notTracked, key = { _, row -> row.habit.id }) { index, row ->
                 CardItem(index, state.notTracked.size, Modifier.animateItem()) {
                     HabitRowLayout(row.habit.name, row.status.monthText(state.currentMonth)) {
-                        RowMenu(
-                            row.habit,
-                            canDelete = row.habit.id !in state.usedIds,
-                            onRename = { onRename(row.habit) },
-                            onDelete = { onDelete(row.habit) },
-                            onMerge = if (state.canMerge) ({ onMerge(row.habit) }) else null,
-                        )
+                        // No Rename here (014 R6): only Delete, when never ticked; with nothing, no ⋯ (R19).
+                        RowMenu(row.habit, state.actions(row.habit.id), onRename = {}, onDelete = { onDelete(row.habit) })
                         MoveButton(
                             rememberVectorPainter(Icons.Default.Add),
                             stringResource(R.string.track_habit_in, row.habit.name, monthName),
@@ -718,23 +710,17 @@ private fun Modifier.handleGesture(habit: Habit, reorder: RowReorder): Modifier 
             val down = awaitFirstDown(requireUnconsumed = false)
             down.consume()
             latest.onStart(habit)
-            var lifted = true
-            try {
-                while (true) {
+            followUntilUp(
+                next = {
                     val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    val moved = change.position.y - change.previousPosition.y
+                    val step = event.changes.firstOrNull { it.id == down.id }?.let(::dragStep)
                     event.changes.forEach { it.consume() }
-                    if (change.changedToUpIgnoreConsumed()) {
-                        lifted = false
-                        latest.onEnd()
-                        return@awaitEachGesture
-                    }
-                    if (moved != 0f) latest.onDrag(moved)
-                }
-            } finally {
-                if (lifted) latest.onCancel()
-            }
+                    step
+                },
+                onDrag = { latest.onDrag(it.y) },
+                onEnd = { latest.onEnd() },
+                onCancel = { latest.onCancel() },
+            )
         }
     }
 }
@@ -765,17 +751,33 @@ private fun Handle(habit: Habit, lifted: Boolean, moves: List<Move>, reorder: Ro
     }
 }
 
-/** A row of the card, or while it is moved, a paper card of its own that rises with a soft shadow (009 R22). */
+/**
+ * A row of the card, or while it is moved, a paper card of its own that rises with a soft shadow (009 R22).
+ *
+ * [content] is in the same place in both looks, so lifting a row doesn't make it anew: that would end the gesture
+ * that lifted it, and the row would drop by itself while the finger is still down (014 R8, the fix).
+ */
 @Composable
 private fun LiftedCard(lifted: Boolean, index: Int, count: Int, content: @Composable () -> Unit) {
-    if (!lifted) return CardItem(index, count) { content() }
-    val shape = RoundedCornerShape(14.dp)
-    Box(
+    val colors = MaterialTheme.colorScheme
+    val last = index == count - 1
+    val shape = if (lifted) RoundedCornerShape(14.dp) else cardShape(first = index == 0, last = last)
+    Column(
         Modifier
-            .shadow(10.dp, shape)
-            .border(1.dp, MaterialTheme.colorScheme.primaryContainer, shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest, shape),
-    ) { content() }
+            .then(if (lifted) Modifier.shadow(10.dp, shape).border(1.dp, colors.primaryContainer, shape) else Modifier)
+            .clip(shape)
+            .background(colors.surfaceContainerLowest, shape),
+    ) {
+        content()
+        if (!lifted && !last) HorizontalDivider(Modifier.padding(start = 16.dp), color = colors.outlineVariant)
+    }
+}
+
+/** A card's row: round corners at the top of the first row and at the bottom of the last (as [CardItem]). */
+private fun cardShape(first: Boolean, last: Boolean): Shape {
+    val top = if (first) 18.dp else 0.dp
+    val bottom = if (last) 18.dp else 0.dp
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
 /** A tracked habit's row: the handle, its name and subtitle, and its actions at the end. */
@@ -836,17 +838,20 @@ private fun GoalSubtitle(goal: String?, subtitle: String) {
 /** "Set goal", or "Change goal" with "2 rubʿ in December" under it (012 R27). */
 private class GoalItem(val goal: String?, val monthName: String, val onClick: () -> Unit)
 
-/** Rename, Delete for a habit that was never ticked (006 R2, R11), and Move up and Move down (009 R23). */
+/**
+ * The ⋯ menu with [actions] (014 R19): Set or Change goal, Rename, Move up and Move down, Delete. With no actions there
+ * is no button, and a 44 dp space keeps the + and − buttons in line.
+ */
 @Composable
 private fun RowMenu(
     habit: Habit,
-    canDelete: Boolean,
+    actions: List<RowAction>,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     moves: List<Move> = emptyList(),
     goal: GoalItem? = null,
-    onMerge: (() -> Unit)? = null,
 ) {
+    if (actions.isEmpty()) return Spacer(Modifier.width(44.dp))
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -857,8 +862,7 @@ private fun RowMenu(
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            // Set goal, Rename, Make it a goal of…, then the moves and Delete (012 R27).
-            goal?.let { item ->
+            if (RowAction.Goal in actions) goal?.let { item ->
                 DropdownMenuItem(
                     text = {
                         Column {
@@ -876,22 +880,17 @@ private fun RowMenu(
                     onClick = { open = false; item.onClick() },
                 )
             }
-            DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { open = false; onRename() })
-            onMerge?.let { merge ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.make_it_goal_of), fontSize = 15.sp) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_merge), contentDescription = null, Modifier.size(20.dp)) },
-                    onClick = { open = false; merge() },
-                )
+            if (RowAction.Rename in actions) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { open = false; onRename() })
             }
-            moves.forEach { move ->
+            if (RowAction.Move in actions) moves.forEach { move ->
                 DropdownMenuItem(
                     text = { Text(stringResource(move.label)) },
                     onClick = { open = false; move.action() },
                     enabled = move.enabled,
                 )
             }
-            if (canDelete) {
+            if (RowAction.Delete in actions) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, onClick = { open = false; onDelete() })
             }
         }

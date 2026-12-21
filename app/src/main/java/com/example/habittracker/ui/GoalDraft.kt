@@ -5,11 +5,12 @@ import com.example.habittracker.domain.GoalTarget
 import com.example.habittracker.domain.Goals
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
-import java.time.LocalDate
-import java.time.YearMonth
 
-/** The goal editor's two kinds, "Words | Time" (012 R31). */
+/** The goal editor's two kinds, "Value | Time" (012 R31, 014 R10). Words is the value: any few words. */
 enum class GoalKind { Words, Time }
+
+/** Hours or Minutes, the time field that is out of range (014 R24). */
+enum class TimeField { Hours, Minutes }
 
 /**
  * What the goal editor holds (012 R31): the kind chosen, and what was typed in each, kept when switching. Pure, so
@@ -29,22 +30,36 @@ data class GoalDraft(
         GoalKind.Time -> GoalTarget.Time(totalMinutes)
     }
 
+    /** Nothing given yet: a value empty after trimming, or no time (both empty, or 0 h 0 min) (014 R9). */
+    val isEmpty: Boolean get() = when (kind) {
+        GoalKind.Words -> words.isBlank()
+        GoalKind.Time -> totalMinutes == 0
+    }
+
     /**
-     * Why it can't be saved for [habit] (R32): words empty after trimming, shown only once [tried]; a time outside 1
-     * minute to 24 hours; a goal of [habit] written the same way, other than [editing]. Null when it can.
+     * Why it can't be saved for [habit] (R32): nothing given, said only once [tried], so nothing is red before anything
+     * is typed (014 R9); a time over 24 hours; a goal of [habit] written the same way, other than [editing]. Null when
+     * it can.
      */
     fun error(habit: Habit?, editing: String? = null, tried: Boolean = false): HabitError? {
+        if (isEmpty) return if (!tried) null else if (kind == GoalKind.Words) HabitError.GoalEmpty else HabitError.GoalTime
         val problem = Goals.problem(target)
         return when {
-            problem == HabitError.GoalEmpty -> if (tried) problem else null
             problem != null -> problem
             habit != null && Goals.sameWriting(habit, target, except = editing) != null -> HabitError.DuplicateGoal
             else -> null
         }
     }
 
-    /** Whether the button can save it: nothing wrong, words not empty (R32). */
+    /** Whether the button can save it: something given and nothing wrong (R32, 014 R9). */
     fun canSave(habit: Habit?, editing: String? = null): Boolean = error(habit, editing, tried = true) == null
+
+    /** The field that takes the time over 24 hours (014 R24): Hours past 24, or else Minutes. Null when in range. */
+    val fieldOutOfRange: TimeField? get() = when {
+        kind != GoalKind.Time || totalMinutes <= Goals.MAX_MINUTES -> null
+        (hours.toIntOrNull() ?: 0) > Goals.MAX_MINUTES / 60 -> TimeField.Hours
+        else -> TimeField.Minutes
+    }
 
     /** Typing past 30 characters is stopped (R31). */
     fun withWords(text: String): GoalDraft = copy(words = text.take(Goals.MAX_WORDS))
@@ -54,7 +69,7 @@ data class GoalDraft(
     fun withMinutes(text: String): GoalDraft = copy(minutes = text.filter { it.isDigit() }.take(2))
 
     companion object {
-        /** The editor filled with [goal], to edit it, or with what a joined habit's name says (R30, R36). */
+        /** The editor filled with [target], to edit it (R30). */
         fun of(target: GoalTarget?): GoalDraft = when (target) {
             null -> GoalDraft()
             is GoalTarget.Words -> GoalDraft(GoalKind.Words, words = target.text)
@@ -75,34 +90,3 @@ data class GoalDraft(
  */
 fun showsWholeMonthLine(ticks: Int, monthGoalId: String?, chosenGoalId: String?, choosingNew: Boolean): Boolean =
     ticks > 0 && (choosingNew || chosenGoalId != monthGoalId)
-
-/**
- * The last day before today in [month], for "the 1st to the 14th too" (R33): null when the month is over or today is
- * the 1st, where the line says "All of …'s ticks" only.
- */
-fun wholeMonthUntil(month: YearMonth, today: LocalDate): Int? =
-    if (YearMonth.from(today) == month && today.dayOfMonth > 1) today.dayOfMonth - 1 else null
-
-/** "1st", "2nd", "3rd", "14th", "21st" (English, as the texts are for now). */
-fun ordinal(day: Int): String {
-    val suffix = if (day % 100 in 11..13) "th" else when (day % 10) {
-        1 -> "st"
-        2 -> "nd"
-        3 -> "rd"
-        else -> "th"
-    }
-    return "$day$suffix"
-}
-
-/** "Sep", "Sep and Oct", "Sep to Dec", runs joined with ", " (012 R29, R36). [name] writes one month. */
-fun monthsText(months: List<YearMonth>, name: (YearMonth) -> String, and: String = " and ", to: String = " to "): String {
-    val runs = mutableListOf<MutableList<YearMonth>>()
-    months.sorted().forEach { if (runs.isNotEmpty() && runs.last().last().plusMonths(1) == it) runs.last() += it else runs += mutableListOf(it) }
-    return runs.joinToString(", ") { run ->
-        when (run.size) {
-            1 -> name(run.first())
-            2 -> name(run.first()) + and + name(run.last())
-            else -> name(run.first()) + to + name(run.last())
-        }
-    }
-}

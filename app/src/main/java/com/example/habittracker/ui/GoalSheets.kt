@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -44,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +54,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -78,7 +82,6 @@ import com.example.habittracker.domain.Goals
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.RemovedGoal
-import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.launch
 
@@ -103,20 +106,35 @@ internal fun goalErrorText(error: HabitError?, habit: Habit?, draft: GoalDraft):
 }
 
 /**
- * The goal editor (012 R31): "Words | Time", then one field for words, or Hours and Minutes with how the time will
- * be written. Switching keeps what was typed in each. [error] shows under the fields in terracotta (R32).
+ * The goal editor (012 R31): "Value | Time" (014 R10), then one field for the value, or Hours and Minutes with how the
+ * time will be written. Switching keeps what was typed in each. [error] shows under the fields in terracotta (R32);
+ * nothing is red before something is typed (014 R9). Choosing Time puts the cursor in Hours (R23).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GoalEditor(draft: GoalDraft, onChange: (GoalDraft) -> Unit, error: String?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val hoursFocus = remember { FocusRequester() }
+    var focusHours by remember { mutableStateOf(false) }
+    LaunchedEffect(focusHours, draft.kind) {
+        if (focusHours && draft.kind == GoalKind.Time) {
+            hoursFocus.requestFocus()
+            focusHours = false
+        }
+    }
+    // Out of range, only the field that makes it so is red (R24); any other error marks both.
+    val outOfRange = draft.fieldOutOfRange
+    fun timeError(field: TimeField) = error != null && (outOfRange == null || outOfRange == field)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val options = listOf(GoalKind.Words to R.string.goal_words, GoalKind.Time to R.string.goal_time)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             options.forEachIndexed { index, (kind, label) ->
                 SegmentedButton(
                     selected = draft.kind == kind,
-                    onClick = { onChange(draft.copy(kind = kind)) },
+                    onClick = {
+                        if (kind == GoalKind.Time && draft.kind != kind) focusHours = true
+                        onChange(draft.copy(kind = kind))
+                    },
                     shape = SegmentedButtonDefaults.itemShape(index, options.size, RoundedCornerShape(20.dp)),
                     modifier = Modifier.heightIn(min = 40.dp),
                     colors = SegmentedButtonDefaults.colors(
@@ -126,7 +144,13 @@ internal fun GoalEditor(draft: GoalDraft, onChange: (GoalDraft) -> Unit, error: 
                         inactiveContentColor = colors.onSurfaceVariant,
                     ),
                     border = BorderStroke(1.dp, colors.outlineVariant),
-                    icon = { SegmentedButtonDefaults.Icon(draft.kind == kind) { Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = colors.primary) } },
+                    // Named: a trailing lambda would be the icon of the segment not chosen.
+                    icon = {
+                        SegmentedButtonDefaults.Icon(
+                            active = draft.kind == kind,
+                            activeContent = { Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = colors.primary) },
+                        )
+                    },
                 ) { Text(stringResource(label), fontSize = 14.sp, fontWeight = if (draft.kind == kind) FontWeight.SemiBold else FontWeight.Medium) }
             }
         }
@@ -153,10 +177,10 @@ internal fun GoalEditor(draft: GoalDraft, onChange: (GoalDraft) -> Unit, error: 
                     OutlinedTextField(
                         value = draft.hours,
                         onValueChange = { onChange(draft.withHours(it)) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(hoursFocus),
                         label = { Text(stringResource(R.string.goal_hours)) },
                         singleLine = true,
-                        isError = error != null,
+                        isError = timeError(TimeField.Hours),
                         shape = RoundedCornerShape(12.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
@@ -166,28 +190,34 @@ internal fun GoalEditor(draft: GoalDraft, onChange: (GoalDraft) -> Unit, error: 
                         modifier = Modifier.weight(1f),
                         label = { Text(stringResource(R.string.goal_minutes)) },
                         singleLine = true,
-                        isError = error != null,
+                        isError = timeError(TimeField.Minutes),
                         shape = RoundedCornerShape(12.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                 }
-                if (draft.totalMinutes in 1..Goals.MAX_MINUTES) {
-                    Text(
+                // "From 1 minute to 24 hours." until a time is typed, then how it is written (R23); over 24 hours the
+                // error says it instead (R24).
+                when {
+                    draft.totalMinutes in 1..Goals.MAX_MINUTES -> Text(
                         bold(stringResource(R.string.goal_written, draft.target.written), draft.target.written),
                         fontSize = 14.sp,
                         color = colors.onSurfaceVariant,
                     )
+                    error == null -> Text(stringResource(R.string.goal_time_range), fontSize = 14.sp, color = colors.onSurfaceVariant)
                 }
             }
         }
         if (error != null) {
-            Text(
-                error,
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.error,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (outOfRange != null) Icon(Icons.Default.Warning, contentDescription = null, Modifier.size(16.dp), tint = colors.error)
+                Text(
+                    error,
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.error,
+                )
+            }
         }
     }
 }
@@ -289,7 +319,6 @@ internal fun GoalSheet(
     habit: Habit,
     month: YearMonth,
     current: YearMonth,
-    today: LocalDate,
     monthGoal: Goal?,
     options: List<GoalOption>,
     ticks: Int,
@@ -407,19 +436,20 @@ internal fun GoalSheet(
                 (!choosingNew || draft.canSave(habit))
             if (showLine) {
                 val goalText = if (choosingNew) newGoalWritten else options.firstOrNull { it.goal.id == chosen }?.goal?.written
-                val until = wholeMonthUntil(month, today)
-                val line = when {
-                    goalText == null -> stringResource(R.string.goal_whole_month_none, monthName)
-                    until != null -> stringResource(R.string.goal_whole_month, monthName, goalText, ordinal(until))
-                    else -> stringResource(R.string.goal_whole_month_all, monthName, goalText)
+                // "4 rubʿ counts for all of December, days already ticked too." (014 R11, R22)
+                val line = if (goalText == null) {
+                    stringResource(R.string.goal_whole_month_none, monthName)
+                } else {
+                    stringResource(R.string.goal_whole_month, monthName, goalText)
                 }
                 SageNote(bold(line, goalText.orEmpty()), Modifier.padding(top = 12.dp))
             }
 
             val (label, enabled) = when (val p = page) {
                 GoalSheetPage.List -> stringResource(R.string.set_goal) to (chosen != monthGoal?.id)
-                GoalSheetPage.New -> stringResource(R.string.set_goal) to (draft.error(habit) == null || draft.error(habit) == HabitError.GoalEmpty)
-                is GoalSheetPage.Edit -> stringResource(R.string.save) to (draft.error(habit, p.goal.id) == null || draft.error(habit, p.goal.id) == HabitError.GoalEmpty)
+                // Off while nothing is given, as when something is wrong (014 R9).
+                GoalSheetPage.New -> stringResource(R.string.set_goal) to draft.canSave(habit)
+                is GoalSheetPage.Edit -> stringResource(R.string.save) to draft.canSave(habit, p.goal.id)
             }
             GoalButton(label, enabled && !saved, modifier = Modifier.padding(top = 12.dp), onClick = {
                 // One tap saves once (001 R18); no snackbar, the row shows the change (R34).

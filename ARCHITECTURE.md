@@ -42,29 +42,30 @@ No Android imports, all tested on the JVM.
   being edited while older days are unlocked) and returns `Outcome.Ok(newData)` or `Outcome.Failed(HabitError)`.
   `Outcome.then` joins two rules into one change.
   - Ticking: `isEditable` (the last three days, or any day up to today while unlocked), `setCompleted`.
-  - Habits: `createHabit`, `renameHabit`, `nameProblem` (blank, over 40 characters, a name in use),
+  - Habits: `createHabit`, `nameProblem` (blank, over 40 characters, a name in use),
     `deleteHabit` / `locate` / `undoDelete` (only habits never ticked).
+  - Renaming (014): `renameInMonth` renames a habit in one month only: that month, its checkmarks and its goal go to
+    the habit of the new name (a new one, or one the month doesn't track), in the same place; a habit left with no
+    month and no checkmarks goes. `undoRename(Renamed)` puts the before back. `renameHabit` (every month) is only for
+    older data's "Track with a new name".
   - A month's habits: `link` (with the habit's last goal), `unlink` / `undoUnlink` (checkmarks are kept), `moveHabit`.
   - Goals (012): `setGoal(…, GoalChoice)` for one month, `editGoal` (every month), `removeGoal` / `undoRemoveGoal`
     (only a goal no month uses), and `createHabit(…, goal)`.
-  - Joining two habits (012 R11): `merge(MergePlan)` rewrites every month entry (each month gets its own, then
-    entries equal to the one before go again), moves the checkmarks and removes the incoming habit, as one change;
-    `undoMerge(Merged)` puts the before back; `sharedMonths` are the months that track both.
   - Changing a past month first gives the next month its own entry (links and goals), so the change doesn't leak
     into it (004 R11). All of that is `withMonth`.
   - `linkTickedColumns`: used by the data migration.
 - `Progress.kt`: `Progress.of(data, id, month, today)` gives a `MonthProgress` (running totals per day, days ticked,
   percentage). `Progress.percentage(done, finished)` is the one percentage that Month, Insights and a habit's chart
   all show; it is null before the 3rd of the month.
-  - `Year.of(data, id, today)` gives a `YearProgress`: the last 12 months as `MonthPoint`s (tracked or not, before the
+  - `Year.of(data, id, today, count = 12)` gives a `YearProgress`: the last 12 months (or 6, 014) as `MonthPoint`s (tracked or not, before the
     app's first data or not, ticks among finished days) and `lastTracked`, month(habit) of 011 R8, which is also its
     `figure`: the month whose percentage the card shows beside the name (013 R1). There is no 12 months' total.
   - `YearProgress.lines` is one `GoalLine` per goal over the 12 months, numbered by first appearance (the months with
     no goal are a line too); `goalNow` and `goalSince` are the head's "1 h since Nov" (012 R17, R40).
   - `Ranking.sorted` is Insights' order (011 R8): last month tracked, then its percentage, then the name through
     `Ranking.names()`, a `Collator` for the phone's language.
-- `Goals.kt`: how goals are written ("1 h 30 min", in English here so every place writes them alike), checked
-  (`problem`, `sameWriting`) and read from a habit's name for a join (`fromName`, `parseTime`).
+- `Goals.kt`: how goals are written ("1 h 30 min", in English here so every place writes them alike) and checked
+  (`problem`, `sameWriting`).
 
 ## data/: saving
 - `HabitJsonCodec.kt`: JSON to `TrackerData` and back. The format is `VERSION = 4` (012: habits' `goals` and a
@@ -90,21 +91,22 @@ No Android imports, all tested on the JVM.
 | Screen         | Files                                                       | What it does                                   |
 |----------------|-------------------------------------------------------------|------------------------------------------------|
 | Month (home)   | `MonthScreen.kt`, `MonthViewModel.kt`                       | days × habits grid, ticking, other months, the lock for older days, moving columns |
-| <Month> habits | `MonthHabitsScreen.kt`, `MonthHabitsViewModel.kt`           | a month's habits: add, remove, reorder; create, rename, delete with Undo; the goal sheet |
-| Make it a goal | `MergeScreen.kt`, `MonthHabitsViewModel.mergeState`         | joins one habit into another as one of its goals (012 R36); its snackbar shows back on <Month> habits |
-| Insights       | `InsightsScreen.kt`, `InsightsChart.kt`, `InsightsYearChart.kt`, `InsightsViewModel.kt` | "This month" (a growth chart per habit, best first) or "12 months" (a line through the months); the choice is `InsightsViewModel.choose`, kept in memory |
-| A habit's chart | `HabitChartScreen` in `InsightsScreen.kt`, `InsightsViewModel.open(id)` | one habit's chart, opened from Habits, on the view chosen |
+| <Month> habits | `MonthHabitsScreen.kt`, `MonthHabitsViewModel.kt`           | a month's habits: add, remove, reorder; create, rename in this month, delete with Undo; the goal sheet. `Ready.actions(id)` is what a row's ⋯ holds |
+| Insights       | `InsightsScreen.kt`, `InsightsChart.kt`, `InsightsYearChart.kt`, `InsightsViewModel.kt` | `InsightsView`: "This month" (a growth chart per habit, best first), "6 months" (`HalfYear`) or "12 months" (a line through the months); the choice is `InsightsViewModel.choose`, kept in memory |
+| A habit's chart | `HabitChartScreen` in `InsightsScreen.kt`, `InsightsViewModel.open(id)` | one habit's chart, opened from Habits, on the view chosen; no "This month" for a habit this month doesn't track (`Ready.views`) |
 | Habits         | `HabitsScreen.kt`, `HabitsViewModel.kt`                     | every habit as a pill, in sections: tracked this month, not this month, archived |
 | Settings       | `SettingsScreen.kt`, `theme/ThemeChoice.kt`                 | theme, version                                 |
 
-- `HabitSheets.kt`: the bottom sheets to create a habit (with an optional goal), rename one (offering the join when
-  the name is taken, 012 R46), and track one under a new name.
-- `GoalSheets.kt`: the goal editor ("Words | Time"), the goal sheet with earlier goals, Edit and Remove, the sage
-  note and the emerald button. `GoalDraft.kt`: what the editor holds and its errors, and the sheet's small rules
-  (`showsWholeMonthLine`, `ordinal`, `monthsText`), pure and tested.
+- `HabitSheets.kt`: the bottom sheets to create a habit (with an optional goal), rename one in the month (a name is
+  taken only by the month's habits, 014), and track one under a new name.
+- `GoalSheets.kt`: the goal editor ("Value | Time"), the goal sheet with earlier goals, Edit and Remove, the sage
+  note and the emerald button. `GoalDraft.kt`: what the editor holds and its errors (none before something is typed,
+  `fieldOutOfRange`), and `showsWholeMonthLine`, pure and tested.
 - `HabitStatus.kt`: `statusOf`, a habit's subtitle for a month (tracking, kept checkmarks, last tracked, never).
 - `Common.kt`: date formats, the save and load failure messages, `CardItem`, `ActionSnackbar`, `HabitRowLayout`,
-  `BrandMark`, and `liftAndDrag` (hold and drag to reorder).
+  `BrandMark`, `liftAndDrag` (hold and drag to reorder) and `followUntilUp`, the drag's loop that the row handle uses
+  too (it ends only when the finger is let go), with `dragStep`, and `BarTitle`, a top bar's title on one line that
+  shrinks to fit (`titleScale`).
 - `TodayFlow.kt`: `todayFlow(clock, pollMillis)` re-reads the clock, so a screen open at midnight moves to the new day.
 - `theme/Theme.kt`: the light and dark colour schemes; `LocalGridColors` for colours Material has no role for (the
   gold box, locked days, the chart, `goalLines` for the year chart's goals); `LocalIsDark`; the logo and the mark.
@@ -140,8 +142,8 @@ the widget's `follow()`. Dependencies are passed in constructors by hand: no Hil
 - **Time is passed in.** Every ViewModel takes a `Clock`. Never call `LocalDate.now()` without one.
 - **Work out, don't store.** Archived, used and a month's habits come from the data. Don't add a flag that could
   disagree with it.
-- **Layout maths is pure** (`habitColumnWidth`, `widthForHabits`, `ChartGeometry`, `YearGeometry`, `themeLabel`), so sizes and chart
-  positions are tested without a phone.
+- **Layout maths is pure** (`habitColumnWidth`, `widthForHabits`, `ChartGeometry`, `YearGeometry` with its slots,
+  labels and readout band, `themeLabel`), so sizes and chart positions are tested without a phone.
 - **Code names its requirements** in KDoc, like `(006 R9)`. Keep doing it: it is how a spec leads to its code.
 
 ## Tests
@@ -177,5 +179,14 @@ the widget's `follow()`. Dependencies are passed in constructors by hand: no Hil
 - **The repository's scope is the app's**, not a ViewModel's, so a save isn't cancelled when a screen closes.
 - **Midnight:** take today from `todayFlow`, not from a date remembered on screen.
 - **Right to left:** layouts mirror for Arabic names, and Insights' chart is mirrored (tested in `InsightsLookTest`).
+- **A lifted row must stay in place in the tree:** if lifting it changes which composable draws it, Compose makes the
+  row anew, its gesture is cancelled and the row drops by itself (014 R8). Change looks with modifiers, not branches.
+- **A drag reads its move before consuming:** a consumed change's `positionChange()` is zero. Use `dragStep`, which
+  reads the positions.
+- **Fitting text at large fonts:** Android 14 scales big text less than small text, so shrinking the sp by a width
+  ratio isn't enough. Measure again at the new size (`titleScale`). Measure with the style the text is drawn with,
+  letter spacing included.
+- **Insights' switch is drawn by hand** (`ViewSwitch`), not with Material's segmented buttons, which keep the check's
+  room even without it and cut "months" at 200 % on 360 dp.
 - **Cost:** `TrackerData`'s queries go through every checkmark. Work things out once per state in the ViewModel, not
   per cell or per recomposition.

@@ -55,19 +55,16 @@ sealed interface GoalChoice {
 }
 
 /**
- * Joining [incomingId] into [keptId] as one of its goals (012 R11, R12): [goal] is the goal the incoming habit's
- * months get. In a month that tracks both, [sharedKeepsIncoming] says which goal the joined habit has there: the
- * incoming one ([goal], the default) or the kept habit's own.
+ * What a rename in one month changed (014 R3), so Undo can put it back: the data [before] and [after] it, the [month],
+ * the habit renamed ([fromId]) and the one that took the month ([toId]), new or not.
  */
-data class MergePlan(
-    val incomingId: String,
-    val keptId: String,
-    val goal: GoalChoice,
-    val sharedKeepsIncoming: Map<YearMonth, Boolean> = emptyMap(),
+data class Renamed(
+    val before: TrackerData,
+    val after: TrackerData,
+    val month: YearMonth,
+    val fromId: String,
+    val toId: String,
 )
-
-/** What a join changed, so Undo can put both habits back as they were (012 R11, AC12). */
-data class Merged(val before: TrackerData, val after: TrackerData, val incoming: Habit, val kept: Habit)
 
 /** A removed goal and its place in the habit's list, for Undo (012 R30). */
 data class RemovedGoal(val habitId: String, val goal: Goal, val index: Int)
@@ -141,12 +138,95 @@ object HabitRules {
         return insertColumn(data.copy(habits = data.habits + habit), today, month, id, Int.MAX_VALUE, editing, first?.id)
     }
 
-    /** Renames a habit everywhere, past months included (002 R10), whether or not a month tracks it (006 R2). */
+    /**
+     * Renames a habit everywhere, past months included (002 R10). Only for older data, which can have two habits with
+     * one name: tracking one of them under a name of its own (006, edge cases). Rename on <Month> habits changes one
+     * month, [renameInMonth] (014 R2).
+     */
     fun renameHabit(data: TrackerData, id: String, name: String): Outcome {
         val habit = data.habit(id) ?: return Outcome.Failed(HabitError.UnknownHabit)
         val clean = name.trim()
         nameProblem(data.habits, clean, renaming = habit)?.let { return Outcome.Failed(it.error) }
         return Outcome.Ok(data.copy(habits = data.habits.map { if (it.id == id) habit.copy(name = clean) else it }))
+    }
+
+    /**
+     * Renames habit [id] in [month] only (014 R2 to R5): the month, its checkmarks and its goal go to the habit called
+     * [name], which keeps its place in the month's order. Other months keep the old name, their checkmarks and goals.
+     *  - A name no habit has makes a new habit, [newId], tracked in that month only.
+     *  - The name of a habit that the month doesn't track (archived ones too) gives that habit the month; its other
+     *    months stay. Names compare ignoring case and spaces at the ends (006 R13); that habit keeps its own writing.
+     *  - The name of another habit of the month is refused (R4), as is the habit's own name in another case.
+     * The goal goes as the habit taking the month has it written, or else joins its goals as [newGoalId] (014, edge
+     * cases). A habit left with no month and no checkmarks goes (R5). One change, one save (R3, 001 R18).
+     */
+    fun renameInMonth(
+        data: TrackerData,
+        today: LocalDate,
+        month: YearMonth,
+        id: String,
+        name: String,
+        newId: String,
+        newGoalId: String,
+        editing: YearMonth? = null,
+    ): Outcome {
+        val current = YearMonth.from(today)
+        if (!canChangeHabits(month, current, editing)) return Outcome.Failed(HabitError.NotEditable)
+        val habit = data.habit(id) ?: return Outcome.Failed(HabitError.UnknownHabit)
+        val linked = data.linkedIds(month)
+        if (id !in linked) return Outcome.Failed(HabitError.UnknownHabit)
+        val clean = name.trim()
+        nameProblem(data.habitsFor(month), clean, renaming = habit)?.let { return Outcome.Failed(it.error) }
+        if (clean.equals(habit.name, ignoreCase = true)) return Outcome.Ok(data) // not a new name (014 R20)
+        val existing = data.habits.firstOrNull { it.id != id && it.name.equals(clean, ignoreCase = true) }
+        if (existing == null && data.habit(newId) != null) return Outcome.Failed(HabitError.DuplicateName)
+        var target = existing ?: Habit(newId, clean)
+
+        val goal = data.goalOf(month, id)
+        val goalId = goal?.let { moving ->
+            Goals.sameWriting(target, moving.target)?.id ?: run {
+                if (target.goal(newGoalId) != null) return Outcome.Failed(HabitError.DuplicateGoal)
+                target = target.copy(goals = target.goals + Goal(newGoalId, moving.target))
+                newGoalId
+            }
+        }
+        val habits = if (existing == null) data.habits + target else data.habits.map { if (it.id == target.id) target else it }
+        val ids = linked.map { if (it == id) target.id else it }
+        val goals = (data.monthGoalIds(month) - id).let { if (goalId != null) it + (target.id to goalId) else it }
+        val completions = data.completions.mapTo(HashSet()) {
+            if (it.habitId == id && YearMonth.from(it.date) == month) it.copy(habitId = target.id) else it
+        }
+        val renamed = data.copy(habits = habits, completions = completions).withMonth(month, current, ids, goals)
+        // Left with no month and no checkmarks, the old habit leaves Habits (R5); with checkmarks it stays, archived.
+        if (!renamed.isArchived(id) || renamed.isUsed(id)) return Outcome.Ok(renamed)
+        return Outcome.Ok(
+            renamed.copy(
+                habits = renamed.habits.filterNot { it.id == id },
+                monthGoals = renamed.monthGoals.mapValues { (_, g) -> g - id }.filterValues { it.isNotEmpty() },
+            ),
+        )
+    }
+
+    /**
+     * Undo of [renameInMonth] (014 R3, AC7): the habits, months and goals as before, and the month's checkmarks back on
+     * the habit they came from. Only while habits, months and goals are as the rename left them.
+     */
+    fun undoRename(data: TrackerData, renamed: Renamed): Outcome {
+        val after = renamed.after
+        if (data.habits != after.habits || data.links != after.links || data.monthGoals != after.monthGoals) {
+            return Outcome.Failed(HabitError.NotEditable)
+        }
+        val ids = setOf(renamed.fromId, renamed.toId)
+        fun moved(c: Completion) = c.habitId in ids && YearMonth.from(c.date) == renamed.month
+        val before = renamed.before
+        return Outcome.Ok(
+            data.copy(
+                habits = before.habits,
+                links = before.links,
+                monthGoals = before.monthGoals,
+                completions = data.completions.filterNot(::moved).toSet() + before.completions.filter(::moved),
+            ),
+        )
     }
 
     /**
@@ -428,101 +508,5 @@ object HabitRules {
         if (Goals.sameWriting(habit, removed.goal.target) != null) return Outcome.Failed(HabitError.DuplicateGoal)
         val updated = habit.copy(goals = habit.goals.insert(removed.index, removed.goal))
         return Outcome.Ok(data.copy(habits = data.habits.map { if (it.id == removed.habitId) updated else it }))
-    }
-
-    // ---- joining two habits (012 R11 to R13) ------------------------------------------------------------
-
-    /**
-     * Months where both habits are tracked, so the join asks which goal the joined habit has there (012 R12),
-     * from the first month with habits to the current one.
-     */
-    fun sharedMonths(data: TrackerData, today: LocalDate, incomingId: String, keptId: String): List<YearMonth> =
-        months(data, YearMonth.from(today)).filter { data.isLinked(it, incomingId) && data.isLinked(it, keptId) }
-
-    private fun months(data: TrackerData, current: YearMonth): List<YearMonth> {
-        val first = data.links.keys.minOrNull() ?: return emptyList()
-        val last = maxOf(current, data.links.keys.max())
-        return generateSequence(first) { it.plusMonths(1) }.takeWhile { it <= last }.toList()
-    }
-
-    /**
-     * Joins habit [MergePlan.incomingId] into [MergePlan.keptId], as one change (012 R11 to R13, 001 R18):
-     *  - every month that tracked the incoming habit tracks the kept one in its place, with [MergePlan.goal];
-     *  - a month that tracked both keeps the kept habit's place, with the goal [MergePlan.sharedKeepsIncoming] says;
-     *  - every checkmark of the incoming habit becomes the kept habit's, on its day (two on one day are one);
-     *  - the incoming habit goes, so its name is free; the kept one keeps its place among the habits.
-     * An archived kept habit is tracked again where the other was. Months keep their order otherwise.
-     */
-    fun merge(data: TrackerData, today: LocalDate, plan: MergePlan): Outcome {
-        val incoming = data.habit(plan.incomingId) ?: return Outcome.Failed(HabitError.UnknownHabit)
-        val kept = data.habit(plan.keptId) ?: return Outcome.Failed(HabitError.UnknownHabit)
-        if (incoming.id == kept.id) return Outcome.Failed(HabitError.UnknownHabit)
-        val (withGoal, goalId) = when (val result = resolve(data, kept, plan.goal)) {
-            is Resolved.Failed -> return Outcome.Failed(result.error)
-            is Resolved.Ok -> result.data to result.goalId
-        }
-        val keptNow = checkNotNull(withGoal.habit(kept.id))
-
-        // Every month gets its own entry while it is rewritten, then entries equal to the one before go again.
-        val rewritten = months(data, YearMonth.from(today)).map { month ->
-            val ids = data.linkedIds(month)
-            val goals = data.monthGoalIds(month).filterKeys { it in ids }.toMutableMap()
-            val newIds = when {
-                incoming.id !in ids -> ids
-                kept.id !in ids -> ids.map { if (it == incoming.id) kept.id else it }.also {
-                    goals.remove(incoming.id)
-                    if (goalId != null) goals[kept.id] = goalId else goals.remove(kept.id)
-                }
-                else -> (ids - incoming.id).also {
-                    goals.remove(incoming.id)
-                    if (plan.sharedKeepsIncoming[month] != false) {
-                        if (goalId != null) goals[kept.id] = goalId else goals.remove(kept.id)
-                    }
-                }
-            }
-            Triple(month, newIds, goals.toMap())
-        }
-        val links = LinkedHashMap<YearMonth, List<String>>()
-        val monthGoals = LinkedHashMap<YearMonth, Map<String, String>>()
-        var previous: Pair<List<String>, Map<String, String>>? = null
-        for ((month, ids, goals) in rewritten) {
-            if (previous == ids to goals) continue
-            previous = ids to goals
-            links[month] = ids
-            if (goals.isNotEmpty()) monthGoals[month] = goals
-        }
-        val completions = data.completions.mapTo(HashSet()) {
-            if (it.habitId == incoming.id) it.copy(habitId = kept.id) else it
-        }
-        return Outcome.Ok(
-            withGoal.copy(
-                habits = withGoal.habits.filterNot { it.id == incoming.id }.map { if (it.id == kept.id) keptNow else it },
-                links = links,
-                monthGoals = monthGoals,
-                completions = completions,
-            ),
-        )
-    }
-
-    /**
-     * Undo of [merge] (012 R11, AC12): both habits, their months, goals and checkmarks as before. Only while the
-     * habits and months are as the join left them; checkmarks of other habits made since are kept.
-     */
-    fun undoMerge(data: TrackerData, merged: Merged): Outcome {
-        val after = merged.after
-        if (data.habits != after.habits || data.links != after.links || data.monthGoals != after.monthGoals) {
-            return Outcome.Failed(HabitError.NotEditable)
-        }
-        val ids = setOf(merged.incoming.id, merged.kept.id)
-        val completions = data.completions.filterNot { it.habitId in ids }.toSet() +
-            merged.before.completions.filter { it.habitId in ids }
-        return Outcome.Ok(
-            data.copy(
-                habits = merged.before.habits,
-                links = merged.before.links,
-                monthGoals = merged.before.monthGoals,
-                completions = completions,
-            ),
-        )
     }
 }

@@ -4,19 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.habittracker.data.HabitRepository
 import com.example.habittracker.data.RepositoryState
-import com.example.habittracker.domain.Completion
 import com.example.habittracker.domain.DeletedHabit
 import com.example.habittracker.domain.Goal
 import com.example.habittracker.domain.GoalChoice
 import com.example.habittracker.domain.GoalTarget
-import com.example.habittracker.domain.Goals
 import com.example.habittracker.domain.Habit
 import com.example.habittracker.domain.HabitError
 import com.example.habittracker.domain.HabitRules
-import com.example.habittracker.domain.MergePlan
-import com.example.habittracker.domain.Merged
 import com.example.habittracker.domain.Outcome
 import com.example.habittracker.domain.RemovedGoal
+import com.example.habittracker.domain.Renamed
 import com.example.habittracker.domain.TrackerData
 import com.example.habittracker.domain.then
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,8 +55,11 @@ internal fun TrackerData.goalOptions(id: String, current: YearMonth): List<GoalO
     return used + options.filterNot { it.inUse }.asReversed()
 }
 
-/** What a join did, for the snackbar on <Month> habits and its Undo (012 R37). */
-data class MergeNotice(val merged: Merged, val goal: String?, val checkmarks: Int)
+/** What Save on the rename sheet led to (014 R3): [renamed] is null when nothing changed. */
+sealed interface RenameResult {
+    data class Done(val renamed: Renamed?) : RenameResult
+    data class Refused(val error: HabitError) : RenameResult
+}
 
 /** What Create or Track in the Create habit sheet led to. */
 sealed interface CreateResult {
@@ -68,6 +68,9 @@ sealed interface CreateResult {
     data class Rejected(val error: HabitError) : CreateResult
 }
 
+/** The items of a habit's ⋯ on <Month> habits (014 R19). [Move] is Move up and Move down. */
+enum class RowAction { Goal, Rename, Move, Delete }
+
 sealed interface MonthHabitsUiState {
     data object Loading : MonthHabitsUiState
     data object LoadFailed : MonthHabitsUiState
@@ -75,7 +78,7 @@ sealed interface MonthHabitsUiState {
         /** The month on Month's screen: the current one, or a past one (008 R20). */
         val month: YearMonth,
         val currentMonth: YearMonth,
-        /** For the goal sheet's "the 1st to the 14th too" (012 R33). */
+        /** Today, as the screen was last built. */
         val today: LocalDate = currentMonth.atDay(1),
         /** In column order. */
         val linked: List<HabitRow>,
@@ -100,9 +103,6 @@ sealed interface MonthHabitsUiState {
         /** "Set goal" without a goal this month, "Change goal" with one (012 R27, AC21). */
         fun hasGoal(id: String): Boolean = id in goals
 
-        /** "Make it a goal of…" needs another habit to join (012 R27). */
-        val canMerge: Boolean get() = linked.size + notTracked.size >= 2
-
         /** Goals change like the month's habits: in the current month, or a past one while unlocked (012 R7). */
         val canChangeGoals: Boolean get() = !isPast || isUnlocked
 
@@ -115,6 +115,23 @@ sealed interface MonthHabitsUiState {
         val canReorder: Boolean get() = linked.size >= 2 && (!isPast || isUnlocked)
 
         fun tracks(id: String): Boolean = linked.any { it.habit.id == id }
+
+        /**
+         * What a row's ⋯ holds, in order (014 R19): a tracked habit has its goal, Rename, the moves (with two or more)
+         * and Delete when never ticked; a "Not tracked" one only Delete, when never ticked (R6). Empty: no ⋯ at all.
+         */
+        fun actions(id: String): List<RowAction> = buildList {
+            val tracked = tracks(id)
+            if (tracked) {
+                add(RowAction.Goal)
+                add(RowAction.Rename)
+                if (linked.size >= 2) add(RowAction.Move)
+            }
+            if (id !in usedIds) add(RowAction.Delete)
+        }
+
+        /** The names a rename can't take: those of the month's other habits (014 R4, R21). */
+        val monthHabits: List<Habit> get() = linked.map { it.habit }
     }
 }
 
@@ -196,56 +213,6 @@ class MonthHabitsViewModel(
 
     fun undoRemoveGoal(removed: RemovedGoal): HabitError? = repository.apply { HabitRules.undoRemoveGoal(it, removed) }
 
-    // ---- Make it a goal of… (012 R11, R36, R46) ---------------------------------------------------------
-
-    private val merging = MutableStateFlow<MergeRequest?>(null)
-
-    /** The join page's state, for the habit [openMerge] was given. */
-    val mergeState: StateFlow<MergeUiState> = combine(repository.state, merging, todayFlow(clock, clockPollMillis)) { repoState, request, today ->
-        when (repoState) {
-            RepositoryState.Loading -> MergeUiState.Loading
-            RepositoryState.LoadFailed -> MergeUiState.LoadFailed
-            is RepositoryState.Loaded -> request?.let { buildMerge(repoState.data, it, today) } ?: MergeUiState.Gone
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MergeUiState.Loading)
-
-    /** Opens the join page for [incomingId], with [keptId] already chosen when it comes from Rename (R46). */
-    fun openMerge(incomingId: String, keptId: String? = null) {
-        merging.value = MergeRequest(incomingId, keptId)
-    }
-
-    private val notices = MutableStateFlow<MergeNotice?>(null)
-
-    /** The last join, until <Month> habits has shown its snackbar (R37). */
-    val mergeNotice: StateFlow<MergeNotice?> get() = notices
-
-    fun noticeShown() {
-        notices.value = null
-    }
-
-    /** Joins as [plan] says, as one save (R11, R12). Returns null when done, after which the page closes. */
-    fun merge(plan: MergePlan): HabitError? {
-        val today = today()
-        var notice: MergeNotice? = null
-        val error = repository.apply { data ->
-            HabitRules.merge(data, today, plan).also { outcome ->
-                if (outcome is Outcome.Ok) {
-                    val incoming = checkNotNull(data.habit(plan.incomingId))
-                    val kept = checkNotNull(data.habit(plan.keptId))
-                    val after = outcome.data
-                    val goal = after.goalOf(today.let { YearMonth.from(it) }, kept.id)?.written
-                        ?: (plan.goal as? GoalChoice.New)?.target?.written
-                        ?: after.habit(kept.id)?.goal((plan.goal as? GoalChoice.Existing)?.goalId)?.written
-                    notice = MergeNotice(Merged(data, after, incoming, kept), goal, after.completions.count { it.habitId == kept.id })
-                }
-            }
-        }
-        if (error == null) notices.value = notice
-        return error
-    }
-
-    fun undoMerge(merged: Merged): HabitError? = repository.apply { HabitRules.undoMerge(it, merged) }
-
     /** Track in the Create habit sheet: uses a habit that exists again, with its checkmarks (006 R13). */
     fun trackFromSheet(id: String): CreateResult =
         add(id) { data, today, month -> HabitRules.link(data, today, month, id, editing) }
@@ -305,8 +272,29 @@ class MonthHabitsViewModel(
         return repository.apply { HabitRules.moveHabit(it, today, month, id, to, editing) }
     }
 
-    fun renameHabit(id: String, name: String): HabitError? =
-        repository.apply { HabitRules.renameHabit(it, id, name) }
+    /**
+     * Renames [id] in the month on screen only (014 R2 to R5). Returns what the snackbar's Undo needs, or the reason it
+     * was refused.
+     */
+    fun renameInMonth(id: String, name: String): RenameResult {
+        val today = today()
+        val month = monthFor(shownMonth.value, today)
+        val newId = idGenerator()
+        val newGoalId = idGenerator()
+        var renamed: Renamed? = null
+        val error = repository.apply { data ->
+            HabitRules.renameInMonth(data, today, month, id, name, newId, newGoalId, editing).also { outcome ->
+                if (outcome is Outcome.Ok && outcome.data != data) {
+                    val toId = outcome.data.linkedIds(month)[data.linkedIds(month).indexOf(id)]
+                    renamed = Renamed(data, outcome.data, month, id, toId)
+                }
+            }
+        }
+        return if (error != null) RenameResult.Refused(error) else RenameResult.Done(renamed)
+    }
+
+    /** Undo of a rename: the month is the old habit's again, with its checkmarks and goal (014 R3, AC7). */
+    fun undoRename(renamed: Renamed): HabitError? = repository.apply { HabitRules.undoRename(it, renamed) }
 
     /** Returns what Undo needs, or null if the rules refused it because it was ticked (006 R11). */
     fun deleteHabit(id: String): DeletedHabit? {
@@ -321,9 +309,6 @@ class MonthHabitsViewModel(
     fun undoDelete(deleted: DeletedHabit): HabitError? = repository.apply { HabitRules.undoDelete(it, deleted) }
 
     fun retryLoad() = repository.reload()
-
-    /** A new id, for a goal made on the join page. */
-    fun newId(): String = idGenerator()
 
     private fun buildReady(
         data: TrackerData,
@@ -350,50 +335,6 @@ class MonthHabitsViewModel(
             isUnlocked = unlocked,
             goals = linked.mapNotNull { habit -> data.goalOf(month, habit.id)?.let { habit.id to it } }.toMap(),
             goalOptions = linked.associate { it.id to data.goalOptions(it.id, current) },
-        )
-    }
-
-    private fun buildMerge(data: TrackerData, request: MergeRequest, today: LocalDate): MergeUiState {
-        val incoming = data.habit(request.incomingId) ?: return MergeUiState.Gone
-        val current = YearMonth.from(today)
-        val month = monthFor(shownMonth.value, today)
-        fun span(id: String): List<YearMonth> {
-            val first = data.links.keys.minOrNull() ?: return emptyList()
-            return generateSequence(first) { it.plusMonths(1) }.takeWhile { it <= current }.filter { data.isLinked(it, id) }.toList()
-        }
-        // Tracked this month first, in their order; then the others by their last month; then archived ones (R36).
-        val others = data.habits.filter { it.id != incoming.id }
-        val tracked = data.habitsFor(month).filter { it.id != incoming.id }
-        val rest = (others - tracked.toSet()).sortedByDescending { data.lastTrackedBefore(current.plusMonths(1), it.id) ?: YearMonth.of(0, 1) }
-        val candidates = (tracked + rest.filterNot { data.isArchived(it.id) } + rest.filter { data.isArchived(it.id) }).map {
-            MergeCandidate(it, span(it.id), data.isArchived(it.id), data.lastTrackedBefore(current.plusMonths(1), it.id))
-        }
-        val keptId = request.keptId?.takeIf { id -> candidates.any { it.habit.id == id } }
-        val kept = keptId?.let { data.habit(it) }
-        val shared = if (kept == null) emptyList() else HabitRules.sharedMonths(data, today, incoming.id, kept.id).map { m ->
-            SharedMonth(
-                month = m,
-                keptGoal = data.goalOf(m, kept.id),
-                keptTicks = data.checkmarks(kept.id, m),
-                incomingTicks = data.checkmarks(incoming.id, m),
-                bothTicks = data.completions.filter { it.habitId == incoming.id && YearMonth.from(it.date) == m }
-                    .count { Completion(it.date, kept.id) in data.completions },
-            )
-        }
-        return MergeUiState.Ready(
-            incoming = incoming,
-            incomingMonths = span(incoming.id),
-            incomingTicks = data.completions.count { it.habitId == incoming.id },
-            candidates = candidates,
-            kept = kept,
-            keptMonths = kept?.let { span(it.id) }.orEmpty(),
-            keptGoalByMonth = kept?.let { k -> span(k.id).associateWith { data.goalOf(it, k.id) } }.orEmpty(),
-            keptTicks = kept?.let { k -> data.completions.count { it.habitId == k.id } } ?: 0,
-            keptGoals = kept?.let { data.goalOptions(it.id, current) }.orEmpty(),
-            fromName = kept?.let { Goals.fromName(incoming.name, it.name) },
-            shared = shared,
-            month = month,
-            currentMonth = current,
         )
     }
 }

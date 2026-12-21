@@ -4,7 +4,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * A habit. Names are global: there is one name per habit, shown in every month (002 R10). So are its [goals], in
+ * A habit. A habit has one name, shown in every month that tracks it (002 R10); renaming it in one month gives that
+ * month to another habit, of the new name (014 R2). Its [goals] are the habit's too, in
  * the order they were made; which one a month uses is in [TrackerData.monthGoals] (012 R3, R5).
  */
 data class Habit(val id: String, val name: String, val goals: List<Goal> = emptyList()) {

@@ -70,39 +70,54 @@ import java.util.Locale
 import kotlin.math.floor
 import kotlinx.coroutines.delay
 
-/** The year's plot on Insights, and alone on a habit's page (011 R13, R23). The band and labels add to it. */
+/**
+ * The year's plot on Insights, and alone on a habit's page (011 R13, R23); "6 months" uses the same (014 R26). The
+ * band and labels add to it.
+ */
 internal val YearPlotHeight = 96.dp
 internal val HabitPageYearPlotHeight = 160.dp
 /** Room above the plot for "100 %" (R14). The readout needs more: see [readoutBand] (013 R11). */
 private val YearBandHeight = 16.dp
-/** The readout's pill: 12 sp on a 16 sp line, 4 dp above and below (013 R10); 2 dp under the chart's top, 6 dp above 100 %. */
+/**
+ * The readout's pill: 12 sp on a 16 sp line, 4 dp above and below (013 R10); 2 dp under the chart's top, and 14 dp
+ * above the 100 % line, so 8 dp stay clear of the largest marker there, the gold dot with its ring, 6 dp (014 R29).
+ */
 private val ReadoutLine = 16.sp
 private val ReadoutPadding = 4.dp
-private val ReadoutTop = 2.dp
-private val ReadoutGap = 6.dp
+internal val ReadoutTop = 2.dp
+internal val ReadoutGap = 14.dp
+/** How far the largest marker reaches above its point: the current month's 4 dp gold dot in its 6 dp ring (014 R29). */
+internal val LargestMarker = 6.dp
 private val YearLabelsHeight = 24.dp
 /** Above the band, the names of goals where they start, on a chart with more than one goal (012 R41a). */
 private val GoalLabelsHeight = 16.dp
 
 /**
- * Where things go on the year's chart (011 R14 to R17): 12 equal slots, each month's point at its slot's centre and
- * as high as its percentage of 100 %. Mirrored in right-to-left languages, the current month on the left (R16).
+ * Where things go on the year's chart (011 R14 to R17): 12 equal slots, or 6 on "6 months" (014 R26), each month's
+ * point at its slot's centre and as high as its percentage of 100 %. Mirrored in right-to-left languages, the current
+ * month on the left (R16).
  */
 internal object YearGeometry {
     const val MONTHS = 12
 
-    fun x(index: Int, width: Float, rtl: Boolean): Float {
-        val ltr = (index + 0.5f) / MONTHS * width
+    fun x(index: Int, width: Float, rtl: Boolean, months: Int = MONTHS): Float {
+        val ltr = (index + 0.5f) / months * width
         return if (rtl) width - ltr else ltr
     }
+
+    /**
+     * The band above the plot (013 R11, 014 R29): the readout's pill [pill] tall, 2 dp under the chart's top and 14 dp
+     * above the 100 % line; never less than the goal labels ([labels]) and "100 %" need.
+     */
+    fun band(pill: Dp, labels: Dp): Dp = maxOf(labels + YearBandHeight, ReadoutTop + pill + ReadoutGap)
 
     /** 0 % at the plot's bottom, 100 % at its top; [top] is where the plot starts, under the band. */
     fun y(percentage: Int, top: Float, height: Float): Float = top + height - percentage / 100f * height
 
     /** The month under a finger at [x]: the nearest slot (R17). */
-    fun monthAt(x: Float, width: Float, rtl: Boolean): Int {
+    fun monthAt(x: Float, width: Float, rtl: Boolean, months: Int = MONTHS): Int {
         val ltr = if (rtl) width - x else x
-        return floor(ltr / width * MONTHS).toInt().coerceIn(0, MONTHS - 1)
+        return floor(ltr / width * months).toInt().coerceIn(0, months - 1)
     }
 
     /** The runs of months that have a point, as indexes: the line breaks between them (R15). */
@@ -125,6 +140,10 @@ internal object YearGeometry {
     /** The month's first letter, as the language writes it: "J F M A M J J A S O N D" (R16). */
     fun letter(month: YearMonth, locale: Locale = Locale.getDefault()): String =
         month.month.getDisplayName(DateTextStyle.NARROW, locale)
+
+    /** A slot's label: the first letter on 12 months, the short name on 6, "Jul Aug Sep Oct Nov Dec" (014 R26). */
+    fun label(month: YearMonth, months: Int, locale: Locale = Locale.getDefault()): String =
+        if (months > 6) letter(month, locale) else month.month.getDisplayName(DateTextStyle.SHORT, locale)
 
     /** The four colours and markers; from the 5th goal they repeat from the 1st (012 R41). */
     const val GOAL_STYLES = 4
@@ -211,7 +230,10 @@ internal fun readout(point: MonthPoint, isNow: Boolean, monthName: String, soFar
     else -> Readout(if (isNow) soFar.format(monthName) else monthName, point.goal?.written, point.percentage)
 }
 
-/** One habit over the last 12 months: its head, its lines and their legend (011 R13 to R17, 012 R17, R40 to R42). */
+/**
+ * One habit over the last 12 months, or 6 (014 R12): its head, its lines and their legend (011 R13 to R17, 012 R17,
+ * R40 to R42).
+ */
 @Composable
 internal fun YearCardView(title: String, year: YearProgress, plotHeight: Dp, modifier: Modifier = Modifier) {
     // The last month's figure (013 R1), with its month when it isn't this one (R14), or when it starts (R3).
@@ -219,7 +241,7 @@ internal fun YearCardView(title: String, year: YearProgress, plotHeight: Dp, mod
     val fromDay = { month: YearMonth -> month.atDay(Progress.FIRST_PERCENTAGE_DAY).format(shortDayFormat) }
     val base = yearSentence(
         title, year,
-        none = stringResource(R.string.insights_year_none_a11y),
+        none = stringResource(if (year.months.size > 6) R.string.insights_year_none_a11y else R.string.insights_half_year_none_a11y),
         now = stringResource(R.string.insights_year_a11y_now),
         month = stringResource(R.string.insights_year_a11y_month),
         from = stringResource(R.string.insights_year_a11y_from),
@@ -248,7 +270,7 @@ internal fun YearCardView(title: String, year: YearProgress, plotHeight: Dp, mod
         figureMonth = year.figureMonth()?.format(shortMonthNameFormat),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            YearChart(year, plotHeight)
+            YearChart(year, plotHeight, title)
             if (year.lines.size > 1) GoalLegend(year, title)
         }
     }
@@ -322,7 +344,7 @@ private fun GoalLegend(year: YearProgress, title: String) {
 
 /** A line through the months, broken where a month didn't track the habit (011 R14 to R17). */
 @Composable
-private fun YearChart(year: YearProgress, plotHeight: Dp) {
+private fun YearChart(year: YearProgress, plotHeight: Dp, title: String) {
     val colors = MaterialTheme.colorScheme
     val chart = LocalGridColors.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -332,11 +354,12 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
     val valueStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
     // In the phone's percent format, like every value (R29).
     val ceiling = formatPercent(100)
-    val none = stringResource(R.string.insights_year_none)
+    val none = stringResource(if (year.months.size > 6) R.string.insights_year_none else R.string.insights_half_year_none)
     val dashes = YearGeometry.dashes(year)
     val points = year.months
     val values = points.map { it.percentage }
     val last = points.lastIndex
+    val count = points.size
 
     // A line per goal (012 R41): with one goal, or none, the chart is as in 011.
     val manyGoals = year.lines.size > 1
@@ -345,11 +368,11 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
     val isDark = LocalIsDark.current
     val labelled = if (manyGoals) YearGeometry.labelled(year) else emptyList()
     val labelBand = if (labelled.isNotEmpty()) GoalLabelsHeight else 0.dp
-    // Above the 100 % line: the readout's height plus 8 dp, measured from the text, so 32 dp at 100 % font and 48 dp at
-    // 200 %; never less than the goal labels and "100 %" need. Touching never moves the plot (013 R11).
+    // Above the 100 % line: the readout's height plus 16 dp, measured from the text, so 40 dp at 100 % font and 56 dp
+    // at 200 % (014 R29); never less than the goal labels and "100 %" need. Touching never moves the plot (013 R11).
     val density = LocalDensity.current
     val pillHeight = with(density) { ReadoutLine.toDp() } + ReadoutPadding * 2
-    val band = maxOf(labelBand + YearBandHeight, ReadoutTop + pillHeight + ReadoutGap)
+    val band = YearGeometry.band(pillHeight, labelBand)
 
     var width by remember { mutableStateOf(0f) }
     var reading by remember(year) { mutableStateOf<Int?>(null) }
@@ -361,7 +384,7 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
         }
     }
     fun read(x: Float) {
-        if (width > 0) reading = YearGeometry.monthAt(x, width, rtl)
+        if (width > 0) reading = YearGeometry.monthAt(x, width, rtl, count)
     }
 
     Box(Modifier.fillMaxWidth().height(band + plotHeight + YearLabelsHeight).onSizeChanged { width = it.width.toFloat() }) {
@@ -389,7 +412,7 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
             val bottom = top + h
             val w = size.width
             val line = 1.dp.toPx()
-            fun x(i: Int) = YearGeometry.x(i, w, rtl)
+            fun x(i: Int) = YearGeometry.x(i, w, rtl, count)
             fun y(value: Int) = YearGeometry.y(value, top, h)
 
             // 100 %, labelled just above its start, outside the plot; a hairline at 0 (R14).
@@ -405,20 +428,26 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
                 drawText(text, topLeft = Offset((w - text.size.width) / 2f, top + (h - text.size.height) / 2f))
             }
 
-            // Each run of tracked months: the sage area, then the emerald line (R14). A run of one is just its dot.
-            // With more than one goal, one area for all of them, lighter, and a line per goal (012 R41).
+            // Each run of tracked months: the sage area (R14). With more than one goal, one area for all of them,
+            // lighter (012 R41). A run of one has no area, just its dot.
+            val area = if (manyGoals) chart.chartArea.copy(alpha = chart.chartArea.alpha * if (isDark) 0.5f else 0.7f) else chart.chartArea
+            for (run in YearGeometry.runs(values)) {
+                val at = run.map { Offset(x(it), y(values[it]!!)) }
+                if (at.size < 2) continue
+                drawPath(Path().apply {
+                    moveTo(at.first().x, bottom)
+                    at.forEach { lineTo(it.x, it.y) }
+                    lineTo(at.last().x, bottom)
+                    close()
+                }, area)
+            }
+
+            // The touched month's hairline, 1 dp moss from the 100 % line to the baseline, at any value and for a
+            // month not tracked: over the area, under the line and its dots, as on This month's chart (014 R15, R28).
+            reading?.let { i -> drawLine(colors.onSurfaceVariant, Offset(x(i), top), Offset(x(i), bottom), line) }
+
+            // Then the emerald line, or a line per goal (R14, 012 R41).
             if (manyGoals) {
-                val area = chart.chartArea.copy(alpha = chart.chartArea.alpha * if (isDark) 0.5f else 0.7f)
-                for (run in YearGeometry.runs(values)) {
-                    val at = run.map { Offset(x(it), y(values[it]!!)) }
-                    if (at.size < 2) continue
-                    drawPath(Path().apply {
-                        moveTo(at.first().x, bottom)
-                        at.forEach { lineTo(it.x, it.y) }
-                        lineTo(at.last().x, bottom)
-                        close()
-                    }, area)
-                }
                 val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()))
                 for (segment in YearGeometry.segments(values, lineIndexes)) {
                     val from = Offset(x(segment.from), y(values[segment.from]!!))
@@ -431,13 +460,6 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
             for (run in if (manyGoals) emptyList() else YearGeometry.runs(values)) {
                 val at = run.map { Offset(x(it), y(values[it]!!)) }
                 if (at.size > 1) {
-                    val area = Path().apply {
-                        moveTo(at.first().x, bottom)
-                        at.forEach { lineTo(it.x, it.y) }
-                        lineTo(at.last().x, bottom)
-                        close()
-                    }
-                    drawPath(area, chart.chartArea)
                     val path = Path().apply {
                         moveTo(at.first().x, at.first().y)
                         at.drop(1).forEach { lineTo(it.x, it.y) }
@@ -466,10 +488,10 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
             }
             // No value beside the gold dot: the head's figure is the same number (013 R15).
 
-            // The months' first letters, the current one in ink (R16).
+            // The months' first letters, or on 6 months their short names (014 R26), the current one in ink (R16).
             val labelTop = bottom + 6.dp.toPx()
             points.forEachIndexed { i, point ->
-                val text = measurer.measure(YearGeometry.letter(point.month), if (i == last) nowStyle else small)
+                val text = measurer.measure(YearGeometry.label(point.month, count), if (i == last) nowStyle else small)
                 drawText(text, topLeft = Offset(x(i) - text.size.width / 2f, labelTop))
             }
 
@@ -479,7 +501,8 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
                 val gap = 6.dp.toPx()
                 val markerRoom = 10.dp.toPx()
                 val texts = labelled.map { (line, _) ->
-                    measurer.measure(line.goal?.written ?: "", small.copy(color = lineColors[line.index], fontWeight = FontWeight.SemiBold))
+                    // The months with no goal are labelled with the habit's name, as in the legend (012 R41a).
+                    measurer.measure(line.goal?.written ?: title, small.copy(color = lineColors[line.index], fontWeight = FontWeight.SemiBold))
                 }
                 val widths = texts.map { it.size.width + markerRoom }
                 val starts = labelled.mapIndexed { n, (_, i) ->
@@ -508,14 +531,9 @@ private fun YearChart(year: YearProgress, plotHeight: Dp) {
                 }
             }
 
-            // The hairline from the readout's bottom to the touched point, or to the dash of a month not tracked (R12).
-            reading?.let { i ->
-                val end = values[i]?.let { y(it) } ?: bottom
-                drawLine(colors.onSurface.copy(alpha = 0.5f), Offset(x(i), (ReadoutTop + pillHeight).toPx()), Offset(x(i), end), line)
-            }
         }
 
-        reading?.let { i -> YearReadout(points[i], i == last, x = YearGeometry.x(i, width, rtl), width = width) }
+        reading?.let { i -> YearReadout(points[i], i == last, x = YearGeometry.x(i, width, rtl, count), width = width) }
 
         // TalkBack moves month by month (R17). The drawing itself says nothing.
         MonthsForTalkBack(points, Modifier.fillMaxWidth().height(band + plotHeight))
