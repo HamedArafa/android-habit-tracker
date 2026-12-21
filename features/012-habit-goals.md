@@ -1,6 +1,6 @@
 # 012 — Habit goals: one habit that grows
 
-Status: in progress (branch main)
+Status: done
 Release: v1.6
 Changes: 001 R1 (a month copied from the one before copies its goals too), 002 R10 (goals are global, like names),
 006 R1, R2 and R11 (the <Month> habits sheets and menu gain the goal), 007 (the widget's tiles), 010 and 011 (cards
